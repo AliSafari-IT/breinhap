@@ -46,6 +46,7 @@ import { handleUploads } from "./uploads/routes.mjs";
 import { S3Client } from "./uploads/s3.mjs";
 import { UploadStore } from "./uploads/store.mjs";
 import { createPlatform, managementAccess, manifest } from "./platform.mjs";
+import { stopServer, untilReady } from "./startup.mjs";
 import { connectStore } from "./store.mjs";
 
 const origin = "https://management.breinhap.com";
@@ -944,16 +945,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 			url: process.env.CORE_API_URL,
 			credential: process.env.ASAFARIM_REGISTRY_CREDENTIAL,
 		});
-		try {
+		const connect = async () => {
 			await platform.register();
 			const provider = await discoverProvider({
 				issuer: "https://id.asafarim.site",
 				clientId: "breinhap",
-			});
-			const store = await connectStore({
-				url: process.env.REDIS_URL,
-				secret: process.env.SESSION_ENCRYPTION_KEY,
-				workspace: process.env.BREINHAP_WORKSPACE_ID ?? "pilot",
 			});
 			// breinhap#signup: with its client secret, Breinhap shows its own sign-in pages (e-mail codes)
 			const headless = process.env.ASAFARIM_HEADLESS_SECRET
@@ -963,11 +959,24 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 						clientSecret: process.env.ASAFARIM_HEADLESS_SECRET,
 					})
 				: undefined;
-			identity = createIdentity({ provider, grants: platform.grants, store, headless, version: manifest.version });
-			console.log("Management identity ready");
-		} catch {
-			console.error("Management identity unavailable; access remains closed");
-		}
+			// last: a later failure would leave its connection open at every retry
+			const store = await connectStore({
+				url: process.env.REDIS_URL,
+				secret: process.env.SESSION_ENCRYPTION_KEY,
+				workspace: process.env.BREINHAP_WORKSPACE_ID ?? "pilot",
+			});
+			return createIdentity({ provider, grants: platform.grants, store, headless, version: manifest.version });
+		};
+		// until everything it needs is up, the closed pages are served (and /readyz is 503)
+		let waiting;
+		identity = await untilReady(connect, {
+			onWaiting: () => {
+				waiting = createManagementServer({});
+				waiting.listen(8080, "0.0.0.0");
+			},
+		});
+		if (waiting) await stopServer(waiting);
+		console.log("Management identity ready");
 	}
 	// breinhap#25: optional until the operator installs the database; without it those pages say so
 	let directory;
