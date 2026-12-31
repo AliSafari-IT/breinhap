@@ -189,7 +189,12 @@ export { createAdmin, migrateAppAuth };
 
 const REQUIRED = ["REDIS_URL", "SESSION_ENCRYPTION_KEY", "DATABASE_URL", "SMTP_HOST", "SMTP_FROM"];
 /** The settings that are missing, by name only. Empty: everything needed to sign people in is there. */
-export const missingSettings = (env) => REQUIRED.filter((name) => !env[name]?.trim());
+export const missingSettings = (env) => {
+	const missing = REQUIRED.filter((name) => !env[name]?.trim());
+	// a mail server without sign-in needs neither; one without the other is a mistake that would only show at the first code
+	if (!env.SMTP_USER?.trim() !== !env.SMTP_PASSWORD?.trim()) missing.push(env.SMTP_USER?.trim() ? "SMTP_PASSWORD" : "SMTP_USER");
+	return missing;
+};
 
 /** Breinhap's own mail account, from the private environment file. */
 export function mailerFrom(env, send = smtpMailer) {

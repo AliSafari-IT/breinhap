@@ -59,7 +59,7 @@ export function codePage(lang, { masked, csrf, register = false, errorCode = "",
 ${error(lang, errorCode)}<button type="submit" class="action-block">${t.verify}</button></form>
 <form method="post" action="/login/opnieuw" class="auth-inline">${hidden("csrf", csrf)}<button type="submit" class="link">${t.resend}</button></form>
 <p class="auth-switch"><a href="${register ? "/register" : "/login?switch=1"}">${t.otherEmail}</a></p>
-<p class="auth-student">${t.noMail}</p>`;
+<p class="auth-student">${register ? t.noMailRegister : t.noMail}</p>`;
 	return shell(lang, t.codeTitle, card, { path: "/login/code", version });
 }
 

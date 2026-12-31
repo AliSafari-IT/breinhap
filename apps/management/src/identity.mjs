@@ -369,8 +369,13 @@ export function createIdentity({
 			return page(result.error === "rate_limited" ? 429 : result.error === "unavailable" ? 503 : 400, result.error);
 		}
 		// the code is used up and the session exists: the form's own entry goes with it
-		await store.takeFlow(token);
-		await audit("login.code", result.sub);
+		// (a failure here must not keep the new session's cookies from the browser: the old session is already gone)
+		try {
+			await store.takeFlow(token);
+			await audit("login.code", result.sub);
+		} catch (error) {
+			console.error(`login.code cleanup failed (${error?.code ?? error?.name ?? "unknown"})`);
+		}
 		const destination = flow.next ? safeNext(flow.next) : readCookie(req, INVITE) ? "/uitnodiging/bevestigen" : "/";
 		return redirect(destination, [...result.cookies, cookie(FLOW, "", 0), langCookie(lang, req.headers.host)]);
 	}

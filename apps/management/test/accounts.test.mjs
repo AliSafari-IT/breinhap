@@ -356,6 +356,10 @@ test("the move stops before changing anything when the administrator can't be mo
 	await m.store.bootstrap(second);
 	m.mail.fail = false;
 	await assert.rejects(m.run(), { code: "ADMIN_ACCOUNTS" });
+	const taken = await before_move();
+	await createAdmin(pool).createUser({ email: taken.emails.admin });
+	await assert.rejects(taken.run(), { code: "ADMIN_ACCOUNT_TAKEN" });
+	assert.equal(taken.mail.sent.length, 0, "no notice that every retry would repeat");
 });
 
 test("a member without a stored address is counted, not guessed; an address that is taken is a conflict", async () => {
@@ -371,6 +375,10 @@ test("a member without a stored address is counted, not guessed; an address that
 
 test("missing settings are named, never shown; the mail account needs a sensible port and encryption", () => {
 	assert.deepEqual(missingSettings({ REDIS_URL: "redis://x", SMTP_HOST: " " }), ["SESSION_ENCRYPTION_KEY", "DATABASE_URL", "SMTP_HOST", "SMTP_FROM"]);
+	const complete = { REDIS_URL: "x", SESSION_ENCRYPTION_KEY: "x", DATABASE_URL: "x", SMTP_HOST: "x", SMTP_FROM: "x" };
+	assert.deepEqual(missingSettings(complete), []);
+	assert.deepEqual(missingSettings({ ...complete, SMTP_USER: "x" }), ["SMTP_PASSWORD"]);
+	assert.deepEqual(missingSettings({ ...complete, SMTP_PASSWORD: "x" }), ["SMTP_USER"]);
 	const env = { SMTP_HOST: "mail.example.test", SMTP_FROM: "Breinhap <no-reply@example.test>", SMTP_USER: "u", SMTP_PASSWORD: "p" };
 	const options = (extra) => mailerFrom({ ...env, ...extra }, (o) => o);
 	assert.deepEqual([options({}).port, options({}).security], [587, "starttls"]);

@@ -496,7 +496,7 @@ export function createStudentRoutes({
 					await store.takeFlow(token);
 					return restart(403, "stErrRefused");
 				}
-				if (result.error === "rate_limited") return page(429, "stErrBusy", wait);
+				if (result.error === "rate_limited" || result.error === "cooldown") return page(429, "stErrBusy", wait);
 				if (result.error === "unavailable") return page(503, "stErrDown");
 				return page(400, result.error === "expired" ? "stErrExpired" : "stErrCode");
 			}

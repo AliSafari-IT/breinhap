@@ -67,6 +67,9 @@ export async function importAccounts({ store, pool, workspace, adminEmail, maile
 			continue;
 		}
 		if (person.admin && mailer) {
+			// an address that already has another account can't be moved: stop before the e-mail, which every retry would repeat
+			const { rows: taken } = await pool.query("SELECT 1 FROM app_auth_users WHERE email = lower($1)", [person.email.trim()]);
+			if (taken.length) throw stop("ADMIN_ACCOUNT_TAKEN", "The administrator's address already has another account");
 			// a real e-mail before anything depends on the mail account: without mail nobody could sign in
 			await mailer.send({
 				to: person.email,

@@ -65,14 +65,21 @@ test("registering: e-mail, code, profile, then the administrator approves by nam
 	const codeForm = await call("/login/code");
 	assert.match(codeForm.body, /k•••@example\.test/);
 	assert.match(codeForm.body, /autocomplete="one-time-code"/);
+	assert.doesNotMatch(codeForm.body, /Heb je nog geen account/, "that explanation belongs to signing in");
 	const token = csrf(codeForm.body);
 
 	const wrong = await call("/login/code", { method: "POST", body: `csrf=${token}&code=000000` });
 	assert.equal(wrong.status, 400);
 	assert.match(wrong.body, /Die code klopt niet/);
+	// a Redis failure after the code is used must not cost the person their new session
+	const { audit } = store;
+	store.audit = async () => {
+		throw new Error("Redis is away");
+	};
 	const ok = await call("/login/code", { method: "POST", body: `csrf=${token}&code=${people.codeFor("kim@example.test")}` });
 	assert.equal(ok.status, 303);
 	assert.equal(ok.headers.Location, "/");
+	store.audit = audit;
 
 	// signed in, no membership yet: the profile form completes the registration
 	assert.equal((await call("/")).headers.Location, "/registreren");
