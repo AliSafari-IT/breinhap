@@ -19,3 +19,6 @@ dist/
 
 # Private Redis ACL/configuration installed by the management operator.
 /.redis.management.conf
+# Private database password and uploads secrets, also installed by the operator.
+/.postgres.management.password
+/.uploads.management.env
