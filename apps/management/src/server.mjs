@@ -5,12 +5,13 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import {
 	createIdentity,
-	discoverProvider,
 	safeNext,
 	ORIGIN,
 	readForm,
 	csrfValid,
 } from "./identity.mjs";
+import { importAccounts } from "./account-import.mjs";
+import { createAccounts, mailerFrom, migrateAppAuth, missingSettings } from "./accounts.mjs";
 import { connectDatabase } from "./db.mjs";
 import { Directory, DirectoryError } from "./directory.mjs";
 import {
@@ -23,10 +24,9 @@ import {
 import { LearnerAccountError, LearnerAccounts } from "./learner-accounts.mjs";
 import { langCookie, localeOf, T, languageSelector } from "./account/i18n.mjs";
 import { header, managementFooter, websiteHome } from "./header.mjs";
-import { emailPage, fallbackPage, pendingPage, profilePage, rejectedPage, decisionNotice, settingsPage } from "./account/pages.mjs";
+import { emailPage, pendingPage, profilePage, rejectedPage, decisionNotice, settingsPage } from "./account/pages.mjs";
 import { cleanVoices, DEVICE_VOICE, READING_LANGUAGES, VOICES } from "./voices.mjs";
 import { ContentStore } from "./content.mjs";
-import { createHeadlessAuth } from "./vendor/asafarim-headless.mjs";
 import { handleExtractions } from "./extract/routes.mjs";
 import { ExtractionStore } from "./extract/store.mjs";
 import { handleImports } from "./imports/routes.mjs";
@@ -45,7 +45,7 @@ import { createClamav } from "./uploads/clamav.mjs";
 import { handleUploads } from "./uploads/routes.mjs";
 import { S3Client } from "./uploads/s3.mjs";
 import { UploadStore } from "./uploads/store.mjs";
-import { createPlatform, managementAccess, manifest } from "./platform.mjs";
+import { manifest, validSubject } from "./platform.mjs";
 import { stopServer, untilReady } from "./startup.mjs";
 import { connectStore } from "./store.mjs";
 
@@ -90,6 +90,10 @@ const assets = new Map(await Promise.all([
 	["/theme.js", "../../site/public/theme.js", "text/javascript"],
 	["/editor.js", "./editor.js", "text/javascript"],
 	["/session.js", "./session.js", "text/javascript"],
+	// passkeys and the session list (src/account/*.client.*, bundled by scripts/build-account.mjs)
+	["/passkey-login.js", "./account/bundle/passkey-login.js", "text/javascript"],
+	["/account-security.js", "./account/bundle/account-security.js", "text/javascript"],
+	["/account-security.css", "./account/bundle/account-security.css", "text/css"],
 	["/locale-selector.js", "../../site/public/locale-selector.js", "text/javascript"],
 	["/locale-selector.css", "../../site/public/locale-selector.css", "text/css"],
 ].map(async ([path, file, type]) => {
@@ -170,15 +174,14 @@ export function createHandler({
 	// breinhap#31: text extraction from uploaded PDF/DOCX files, on the uploads' storage
 	extractions,
 } = {}) {
-	// breinhap#135: student sign-in on the public Host, with the adults' headless e-mail code and the
-	// link codes of breinhap#134. Absent (404) until both the headless sign-in and the directory exist.
-	const student = identity?.headlessAuth && identity.store && learnerAccounts
+	// breinhap#135: student sign-in on the public Host, with an e-mail code from Breinhap's own accounts and the
+	// link codes of breinhap#134. Absent (404) until it is switched on and the directory exists.
+	const student = identity?.studentAuth && identity.store && learnerAccounts
 		? createStudentRoutes({
 				origin: PUBLIC_ORIGIN,
 				store: identity.store,
-				headless: identity.headlessAuth,
+				auth: identity.studentAuth,
 				stillActive: identity.stillActive,
-				grants: identity.grants,
 				learnerAccounts,
 				// breinhap#136: the learner read boundary for the assignment list and player
 				assignments,
@@ -216,7 +219,7 @@ export function createHandler({
 				...(type.startsWith("text/html") ? { "Content-Language": uiLocale() } : {}),
 				"Cache-Control": "no-store",
 				"Content-Security-Policy":
-					"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self' https://id.asafarim.site; frame-ancestors 'none'",
+					"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 				"X-Content-Type-Options": "nosniff",
 				"Referrer-Policy": "same-origin",
 				"X-Frame-Options": "DENY",
@@ -584,17 +587,13 @@ export function createHandler({
 				)
 			)
 				return send(400, tr("Ongeldige rol."));
-			const target = managementAccess(await identity.grants(subject), subject);
-			if (
-				target.access !== "management" ||
-				!target.roleKeys.includes(role) ||
-				(await identity.store.membership(subject))
-			)
+			const membership = await identity.store.membership(subject);
+			if (membership || !validSubject(subject) || !(await identity.stillActive(subject)) || (await identity.isStudent(subject)))
 				return send(
 					409,
 					page(
 						tr("Uitnodiging niet gemaakt"),
-						tr("Dit account moet actief zijn, de gekozen ASafariM-rol hebben en nog geen lid van deze werkplek zijn."),
+						tr("Dit account moet actief zijn, geen leerlingaccount zijn en nog geen lid van deze werkplek zijn."),
 					),
 				);
 			const token = randomBytes(32).toString("base64url");
@@ -784,8 +783,8 @@ export function createHandler({
 			// Where to go after signing in: only allowlisted local paths (safeNext), "/" otherwise.
 			const next = url.searchParams.getAll("next").length === 1 ? safeNext(url.searchParams.get("next")) : null;
 			if (signedIn && !stepUp && !switching) return send(303, "", undefined, { Location: next ?? "/" });
-			// breinhap#signup: Breinhap's own pages; ASafariM only sends the e-mail code.
-			if (identity?.headless) {
+			// breinhap#signup: Breinhap's own pages; accounts.mjs sends the e-mail code.
+			if (identity) {
 				const lang = localeOf(req, url);
 				const notice = stepUp
 					? ui`<p class="notice" role="status">${T[lang].stepUpNotice}</p>`
@@ -799,16 +798,6 @@ export function createHandler({
 					url.searchParams.has("lang") ? { "Set-Cookie": langCookie(lang, req.headers.host) } : {},
 				);
 			}
-			if (identity) {
-				const lang = localeOf(req, url);
-				return send(
-					200,
-					fallbackPage(lang, { register: url.pathname === "/register", version: manifest.version, next, switching }),
-					undefined,
-					url.searchParams.has("lang") ? { "Set-Cookie": langCookie(lang, req.headers.host) } : {},
-				);
-			}
-
 			return send(
 				503,
 				page(
@@ -939,64 +928,62 @@ export function createManagementServer(options) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	let identity;
-	if (process.env.ASAFARIM_REGISTRY_CREDENTIAL && process.env.CORE_API_URL) {
-		const platform = createPlatform({
-			url: process.env.CORE_API_URL,
-			credential: process.env.ASAFARIM_REGISTRY_CREDENTIAL,
-		});
-		const connect = async () => {
-			await platform.register();
-			const provider = await discoverProvider({
-				issuer: "https://id.asafarim.site",
-				clientId: "breinhap",
-			});
-			// breinhap#signup: with its client secret, Breinhap shows its own sign-in pages (e-mail codes)
-			const headless = process.env.ASAFARIM_HEADLESS_SECRET
-				? createHeadlessAuth({
-						issuer: "https://id.asafarim.site",
-						clientId: "breinhap",
-						clientSecret: process.env.ASAFARIM_HEADLESS_SECRET,
-					})
-				: undefined;
-			// last: a later failure would leave its connection open at every retry
-			const store = await connectStore({
-				url: process.env.REDIS_URL,
-				secret: process.env.SESSION_ENCRYPTION_KEY,
-				workspace: process.env.BREINHAP_WORKSPACE_ID ?? "pilot",
-			});
-			return createIdentity({ provider, grants: platform.grants, store, headless, version: manifest.version });
-		};
-		// until everything it needs is up, the closed pages are served (and /readyz is 503)
-		let waiting;
-		identity = await untilReady(connect, {
-			onWaiting: () => {
-				waiting = createManagementServer({});
-				waiting.listen(8080, "0.0.0.0");
-			},
-		});
-		if (waiting) await stopServer(waiting);
-		console.log("Management identity ready");
-	}
-	// breinhap#25: optional until the operator installs the database; without it those pages say so
-	let directory;
-	if (identity && process.env.DATABASE_URL) {
+	const env = process.env;
+	const workspace = env.BREINHAP_WORKSPACE_ID ?? "pilot";
+	const missing = missingSettings(env);
+	// the names only: what is set is private. Without them nobody can sign in, so /readyz stays 503 and the
+	// deployment goes back to the previous image.
+	if (missing.length) console.error(`Management sign-in is not set up; missing settings: ${missing.join(", ")}`);
+	const connect = async () => {
+		if (missing.length) throw Object.assign(new Error("Missing settings"), { code: "SETTINGS" });
+		const mailer = mailerFrom(env);
+		const store = await connectStore({ url: env.REDIS_URL, secret: env.SESSION_ENCRYPTION_KEY, workspace });
+		let pool;
 		try {
-			const pool = await connectDatabase(process.env.DATABASE_URL);
-			directory = await new Directory({
+			// breinhap#25: the workspace directory, on the same database as the accounts
+			pool = await connectDatabase(env.DATABASE_URL);
+			await migrateAppAuth(pool);
+			const directory = await new Directory({ pool, workspace }).ready();
+			const report = await importAccounts({ store, pool, workspace, adminEmail: env.BREINHAP_ADMIN_EMAIL, mailer });
+			console.log(JSON.stringify({ event: "accounts.import", ...report }));
+			const accounts = createAccounts({
 				pool,
-				workspace: process.env.BREINHAP_WORKSPACE_ID ?? "pilot",
-			}).ready();
-			console.log("Management directory ready");
-		} catch {
-			console.error("Management directory unavailable; learner pages stay closed");
-			directory = undefined;
+				secret: store.tag("app-auth", "v1"),
+				mailer,
+				onSecurityEvent: (event) => store.audit(event.type, event.userId),
+			});
+			const links = new LearnerAccounts({ directory, membership: (sub) => store.membership(sub), budget: store.budget.bind(store) });
+			const identity = createIdentity({
+				accounts,
+				store,
+				isStudent: async (sub) => Boolean(await links.linkedLearner(sub)),
+				studentSignIn: env.BREINHAP_STUDENT_SIGN_IN === "1",
+				version: manifest.version,
+			});
+			return { identity, directory, accounts };
+		} catch (error) {
+			// a later failure must not leave connections open at every retry
+			await Promise.allSettled([store.client.close(), pool?.end()]);
+			throw error;
 		}
-	}
+	};
+	// until everything it needs is up, the closed pages are served (and /readyz is 503)
+	let waiting;
+	const { identity, directory, accounts } = await untilReady(connect, {
+		onWaiting: () => {
+			waiting = createManagementServer({});
+			waiting.listen(8080, "0.0.0.0");
+		},
+	});
+	if (waiting) await stopServer(waiting);
+	console.log("Management identity ready");
+	// expired codes, sessions and counters are deleted hourly
+	setInterval(() => {
+		accounts.purge().catch(() => console.error("Account clean-up failed; will retry"));
+	}, 3_600_000).unref();
 	// breinhap#29: uploads need the database, the private bucket, the scanner and a link secret
 	let uploads;
 	let extractions;
-	const env = process.env;
 	if (directory && env.UPLOADS_S3_ENDPOINT && env.CLAMAV_HOST && env.UPLOADS_LINK_SECRET) {
 		try {
 			const storage = new S3Client({

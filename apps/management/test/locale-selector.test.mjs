@@ -27,7 +27,7 @@ test("each sign-in page mounts the selector for its language, with links as the 
 		assert.match(page, new RegExp(`<div class="locale-selector" data-locale-selector data-lang="${lang}"><nav class="lang-switch"`));
 		const lower = page.toLowerCase();
 		assert.ok(!lower.includes("<script>") && !lower.includes("<style") && !lower.includes(" style="), "nothing inline: the CSP allows only this host");
-		assert.equal(lower.split("<script").length - 1, 2, "only theme.js and locale-selector.js");
+		assert.equal(lower.split("<script").length - 1, 3, "only theme.js, locale-selector.js and passkey-login.js");
 	}
 });
 

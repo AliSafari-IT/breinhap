@@ -1,7 +1,7 @@
 // breinhap#37: the release gate for the student (breinhap.com/p) and management (management.breinhap.com)
 // applications, against a real Redis and a real Postgres over the real HTTP server. One workspace serves
-// both: adults sign in with the OIDC flow (fake provider), students with the e-mailed code (fake
-// ASafariM headless). The suite covers
+// both: adults and students both have an account of Breinhap itself (faked in memory),
+// each with their own session. The suite covers
 //   1. the permission matrix: the management and student routes (each page, and each kind of form
 //      post) × every kind of caller, on both Hosts, plus direct access with other Hosts and targets;
 //   2. revoked roles and scoped relationships ending access on the next request;
@@ -42,6 +42,7 @@ import { createManagementServer } from "../src/server.mjs";
 import { MemoryStorage } from "../src/uploads/s3.mjs";
 import { UploadStore } from "../src/uploads/store.mjs";
 import { textPdf } from "./extract-fixtures.mjs";
+import { fakeAccounts } from "./fake-accounts.mjs";
 import { makeStore, member } from "./helpers.mjs";
 import { multipart, pdf } from "./upload-fixtures.mjs";
 
@@ -93,83 +94,27 @@ class FakeScanner {
 	}
 }
 
-/** ASafariM's headless API as Breinhap sees it: a code per challenge, an account per address. */
-function fakeHeadless() {
+/** Breinhap's accounts, faked in memory. */
+function fakePeople(now) {
 	const accounts = new Map();
-	const codes = new Map();
-	const revoked = new Set();
-	let sent = 0;
-	return {
-		revoke: (sub) => revoked.add(sub),
-		subOf: (email) => accounts.get(email),
-		async startEmail({ email }) {
-			const challenge = `challenge-${++sent}-${"x".repeat(12)}`;
-			codes.set(challenge, { email, code: String(100000 + sent) });
-			return { ok: true, challenge, expiresIn: 300 };
-		},
-		async verifyEmail({ challenge, email, code }) {
-			const c = codes.get(challenge);
-			if (!c || c.email !== email) return { ok: false, error: "expired" };
-			if (c.code !== code) return { ok: false, error: "wrong_code" };
-			codes.delete(challenge);
-			if (!accounts.has(email)) accounts.set(email, `sub-${email.split("@")[0]}`);
-			const sub = accounts.get(email);
-			if (revoked.has(sub)) return { ok: false, error: "revoked" };
-			return { ok: true, sub, email, connected: false };
-		},
-		async principal(sub) {
-			return { active: !revoked.has(sub) };
-		},
-		codeFor: (email) => [...codes.values()].reverse().find((c) => c.email === email)?.code,
-	};
+	return Object.assign(fakeAccounts({ now, accounts }), { subOf: (email) => accounts.get(email) });
 }
 
 /** The adults of the pilot workspace, by subject: their membership role (the student has none). */
 const ADULTS = { admin: "breinhap.admin", teacher: "breinhap.teacher", parent: "breinhap.parent", tutor: "breinhap.tutor", revoked: "breinhap.teacher" };
 
 /**
- * One workspace, as the server builds it: identity on Redis (adult OIDC sessions and student
- * sessions side by side), the directory and content on Postgres, uploads in memory with a scanner,
+ * One workspace, as the server builds it: memberships and student sessions on Redis, the directory and content on Postgres, uploads in memory with a scanner,
  * extractions run on demand. `db` picks the database (the restore test starts a second server on
  * the restored copy with the same Redis workspace).
  */
-async function gate({ db = pool, store: existing, headless = fakeHeadless(), extractRun } = {}) {
+async function gate({ db = pool, store: existing, people: known, extractRun } = {}) {
 	const clock = { time: Date.now() };
 	const now = () => clock.time;
+	const people = known ?? fakePeople(now);
 	const store = existing ?? (await makeStore(now));
 	if (!existing) for (const [sub, role] of Object.entries(ADULTS)) await member(store, sub, role);
-	let next = "admin";
-	// the platform's grants: adults have management access, an account without a role is a student
-	const grants = async (subject) => {
-		const role = ADULTS[subject];
-		return {
-			appId: "breinhap",
-			subject,
-			state: role ? "active" : "inactive",
-			roles: role ? [role] : subject === "pupil" ? ["breinhap.student"] : [],
-			permissions: role
-				? ["breinhap.management.access", ...(subject === "admin" ? ["breinhap.memberships.manage"] : [])]
-				: subject === "pupil"
-					? ["breinhap.student.access"]
-					: [],
-		};
-	};
-	const provider = {
-		authorizationUrl: async (flow) => `https://id.asafarim.site/auth?state=${flow.state}`,
-		exchange: async () => ({
-			sub: next,
-			sid: `sid-${next}-${randomBytes(4).toString("hex")}`,
-			issuedAt: Math.floor(clock.time / 1000),
-			authTime: Math.floor(clock.time / 1000),
-			accessToken: "access",
-			refreshToken: "refresh",
-			expiresIn: 3600,
-		}),
-		userInfo: async (_token, sub) => ({ sub }),
-		refresh: async () => ({ accessToken: "a", refreshToken: "r", expiresIn: 3600 }),
-		logoutUrl: () => `${ORIGIN}/login`,
-	};
-	const identity = createIdentity({ provider, store, grants, headless, now, version: "9.9.9" });
+	const identity = createIdentity({ store, accounts: people, isStudent: async (sub) => sub === "pupil", studentSignIn: true, now, version: "9.9.9" });
 	const directory = await new Directory({ pool: db, workspace: store.workspace }).ready();
 	const membership = (sub) => store.membership(sub);
 	const learnerAccounts = new LearnerAccounts({
@@ -192,12 +137,7 @@ async function gate({ db = pool, store: existing, headless = fakeHeadless(), ext
 	const internal = (cookie) => Object.assign(Readable.from([""]), { method: "GET", headers: { cookie, origin: ORIGIN } });
 	/** An adult (or a student account) through the management OIDC flow: its cookie and CSRF token. */
 	async function login(sub) {
-		next = sub;
-		const started = await identity.handle(internal(""), new URL(`${ORIGIN}/auth/start`));
-		const flow = started.headers["Set-Cookie"][0].split(";")[0];
-		const state = new URL(started.headers.Location).searchParams.get("state");
-		const done = await identity.handle(internal(flow), new URL(`${ORIGIN}/auth/callback?state=${state}&code=valid`));
-		const cookie = done.headers["Set-Cookie"][0].split(";")[0];
+		const cookie = people.login(sub);
 		const probe = internal(cookie);
 		await identity.current(probe);
 		return { sub, cookie, csrf: probe.managementSession?.csrf ?? "" };
@@ -261,7 +201,7 @@ async function gate({ db = pool, store: existing, headless = fakeHeadless(), ext
 				const sent = await post("/p/aanmelden", { csrf: csrfOf(start.body), email });
 				assert.equal(sent.status, 303, sent.body);
 				const page = await get("/p/aanmelden/code");
-				const done = await post("/p/aanmelden/code", { csrf: csrfOf(page.body), code: headless.codeFor(email) });
+				const done = await post("/p/aanmelden/code", { csrf: csrfOf(page.body), code: people.codeFor(email) });
 				assert.equal(done.status, 303, done.body);
 				return done;
 			},
@@ -274,7 +214,7 @@ async function gate({ db = pool, store: existing, headless = fakeHeadless(), ext
 		};
 		return b;
 	}
-	return { clock, store, headless, identity, directory, learnerAccounts, assignments, content, publishing, progress, storage, uploads, extractions, server, call, login, adult, student };
+	return { clock, store, people, identity, directory, learnerAccounts, assignments, content, publishing, progress, storage, uploads, extractions, server, call, login, adult, student };
 }
 
 const csrfOf = (html) => /name="csrf" value="([^"]+)"/.exec(html)?.[1];
@@ -383,7 +323,7 @@ async function matrixWorld() {
 	for (const sub of Object.keys(ADULTS)) callers[sub] = g.adult(await g.login(sub));
 	await g.store.revokeMember("revoked");
 	callers.pupil = g.adult(await g.login("pupil")); // a student account on the management sign-in
-	callers.outsider = g.adult(await g.login("outsider")); // signed in to ASafariM, no Breinhap role
+	callers.outsider = g.adult(await g.login("outsider")); // signed in, no role
 
 	// students on breinhap.com: Lina linked, Noor linked to the learner outside every adult's scope, one not linked yet
 	const linaBrowser = g.student();
@@ -401,8 +341,8 @@ async function matrixWorld() {
 
 const NOBODY = "00000000-0000-4000-8000-000000000000";
 // Columns of the management matrix, in order. `revoked` is a teacher whose membership an administrator
-// revoked after sign-in; `pupil` is a student account on the management sign-in; `outsider` has an
-// ASafariM account and no Breinhap role; `studentCookie` is the breinhap.com student session sent to
+// revoked after sign-in; `pupil` is an account linked to a learner profile; `outsider` has an
+// account and no role; `studentCookie` is the breinhap.com student session sent to
 // management by hand.
 const ADULT_COLUMNS = ["anonymous", "admin", "teacher", "parent", "tutor", "revoked", "pupil", "outsider", "studentCookie"];
 // Outcomes: ok = the route served the caller (it may still judge the input: 400/409/422), login /
@@ -644,11 +584,10 @@ test("revoked roles and ended relationships take effect on the next request, on 
 	assert.equal(outcome(await lina.get("/p/mijn")), "link-first");
 	assert.equal(outcome(await lina.get("/p/mijn/gegevens")), "link-first");
 
-	// ASafariM revokes Noor's account: her student session ends (the status is cached for a short while)
+	// Noor's account is switched off: her student session ends
 	const noor = students.noor;
 	assert.equal((await noor.get("/p/mijn")).status, 200);
-	g.headless.revoke(g.headless.subOf("noor@school.example"));
-	g.clock.time += 10 * 60_000;
+	g.people.revoke(g.people.subOf("noor@school.example"));
 	assert.equal(outcome(await noor.get("/p/mijn")), "student-login");
 });
 
@@ -896,7 +835,7 @@ test("backup and restore: the new tables survive pg_dump / pg_restore, and the r
 	assert.deepEqual(await snapshotOf(restored.pool), before);
 
 	// a new server on the restored copy (sessions live in Redis and are not part of the backup)
-	const r = await gate({ db: restored.pool, store: g.store, headless: g.headless });
+	const r = await gate({ db: restored.pool, store: g.store, people: g.people });
 	const again = r.student();
 	await again.signIn("lina@school.example");
 	assert.match((await again.get("/p/mijn")).body, /class="badge">Bezig</, "the link and the progress came back");

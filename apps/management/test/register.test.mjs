@@ -2,53 +2,17 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { createIdentity, ORIGIN } from "../src/identity.mjs";
-import { createPlatform } from "../src/platform.mjs";
 import { createHandler } from "../src/server.mjs";
 import { MAX_PENDING_REQUESTS } from "../src/store.mjs";
+import { fakeAccounts } from "./fake-accounts.mjs";
 import { makeStore, member } from "./helpers.mjs";
 
-// ASafariM roles per subject; a subject that is not listed is a brand-new ASafariM account.
-const known = new Map([
-	["admin", "breinhap.admin"],
-	["child", "breinhap.student"],
-]);
-const grants = async (subject) => {
-	const role = known.get(subject);
-	return {
-		appId: "breinhap",
-		subject,
-		state: role ? "active" : "inactive",
-		roles: role ? [role] : [],
-		permissions:
-			role === "breinhap.admin"
-				? ["breinhap.management.access", "breinhap.memberships.manage"]
-				: role
-					? ["breinhap.student.access"]
-					: [],
-	};
-};
 
 async function setup() {
 	const store = await makeStore();
 	await member(store, "admin", "breinhap.admin");
-	let next;
-	const identity = createIdentity({
-		store,
-		grants,
-		provider: {
-			authorizationUrl: async (flow) =>
-				`https://id.asafarim.site/auth?state=${flow.state}`,
-			exchange: async () => ({
-				sub: next,
-				sid: `sid-${next}`,
-				issuedAt: Math.floor(Date.now() / 1000),
-				authTime: Math.floor(Date.now() / 1000),
-				accessToken: "access",
-				expiresIn: 3600,
-			}),
-			userInfo: async (_token, sub) => ({ sub }),
-		},
-	});
+	const accounts = fakeAccounts();
+	const identity = createIdentity({ store, accounts, isStudent: async (sub) => sub === "child" });
 	const handler = createHandler({ identity });
 	const call = (
 		path,
@@ -75,17 +39,7 @@ async function setup() {
 			};
 			handler(req, res).catch(reject);
 		});
-	async function login(subject) {
-		next = subject;
-		const start = await call("/auth/start");
-		const flow = start.headers["Set-Cookie"][0].split(";")[0];
-		const state = new URL(start.headers.Location).searchParams.get("state");
-		const done = await call(`/auth/callback?state=${state}&code=x`, {
-			cookie: flow,
-		});
-		assert.equal(done.status, 303);
-		return done.headers["Set-Cookie"][0].split(";")[0];
-	}
+	const login = async (subject) => accounts.login(subject);
 	const csrf = (body) => /name="csrf" value="([^"]+)"/.exec(body)[1];
 	return { store, identity, call, login, csrf };
 }
@@ -95,8 +49,8 @@ test("the register page explains one simple path and needs no invitation", async
 	const page = await call("/register");
 	assert.equal(page.status, 200);
 	assert.match(page.body, /<h1 id="auth-title">Account aanmaken<\/h1>/);
-	assert.match(page.body, /ouder, begeleider of leerkracht/);
-	assert.match(page.body, /class="action action-block" href="\/auth\/start">Account aanmaken/);
+	assert.match(page.body, /Je hebt geen wachtwoord nodig/);
+	assert.match(page.body, /<form method="post" action="\/register"/);
 	assert.match(page.body, /href="\/login">Aanmelden</);
 	assert.doesNotMatch(page.body, /uitnodig/i);
 	// the sign-in card carries the Breinhap logo, which the page's CSP allows from this host only
@@ -279,7 +233,7 @@ test("only an administrator can approve, and a rejected request grants nothing",
 	assert.equal(await store.membership("newcomer"), null);
 });
 
-test("an ASafariM student account cannot ask for an adult role", async () => {
+test("an account linked to a learner profile cannot ask for an adult role", async () => {
 	const { store, call, login } = await setup();
 	const cookie = await login("child");
 	const page = await call("/registreren", { cookie });
@@ -292,12 +246,14 @@ test("an ASafariM student account cannot ask for an adult role", async () => {
 	assert.equal((await call("/", { cookie })).status, 403);
 });
 
-test("the administrator role still needs the ASafariM administrator grant", async () => {
+test("the administrator role comes only from a membership made on the server", async () => {
 	const { store, call, login } = await setup();
 	const cookie = await login("newcomer");
-	await member(store, "newcomer", "breinhap.admin");
-	assert.notEqual((await call("/beheer", { cookie })).status, 200);
-	assert.equal((await call("/", { cookie })).status, 303);
+	assert.equal((await call("/beheer", { cookie })).status, 403);
+	await store.requestRole("newcomer", "breinhap.parent");
+	await assert.rejects(store.requestRole("newcomer", "breinhap.admin"), /Invalid role/);
+	await store.bootstrap("newcomer");
+	assert.equal((await call("/beheer", { cookie })).status, 200);
 });
 
 test("the open request list is bounded", async () => {
@@ -310,28 +266,6 @@ test("the open request list is bounded", async () => {
 	assert.equal(await store.requestRole("late", "breinhap.parent"), "full");
 	assert.equal(await store.requestRole("p1", "breinhap.parent"), "exists");
 	await assert.rejects(store.requestRole("x", "breinhap.admin"));
-});
-
-test("a registry 404 means a new account without grants, not an outage", async () => {
-	const credential = `osk1.breinhap.0123456789ab.${(await import("node:crypto"))
-		.generateKeyPairSync("ed25519")
-		.privateKey.export({ format: "der", type: "pkcs8" })
-		.toString("base64url")}`;
-	const status = { value: 404 };
-	const platform = createPlatform({
-		url: "http://core-api:4020",
-		credential,
-		fetcher: async () => new Response("{}", { status: status.value }),
-	});
-	assert.deepEqual(await platform.grants("newcomer"), {
-		appId: "breinhap",
-		subject: "newcomer",
-		state: "inactive",
-		roles: [],
-		permissions: [],
-	});
-	status.value = 500;
-	await assert.rejects(platform.grants("newcomer"));
 });
 
 test("minimal rejection tombstones expire in 30 days; pending role changes reset the date", async () => {

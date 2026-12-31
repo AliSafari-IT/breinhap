@@ -116,6 +116,6 @@ jobs:
             --connect-timeout 10 --max-time 30 https://management.breinhap.com/readyz
           {
             printf 'Deployed management commit %s.\n' "$SHA"
-            echo 'Open https://management.breinhap.com/aanmelden to see the ASafariM sign-in page.'
+            echo 'Open https://management.breinhap.com/aanmelden to see the sign-in page.'
             echo 'After sign-in: Overview and Library. Students and accounts without management grants see Access denied.'
           } >> "$GITHUB_STEP_SUMMARY"

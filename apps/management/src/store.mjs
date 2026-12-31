@@ -20,7 +20,8 @@ export const digest = (value) =>
 	createHash("sha256").update(value).digest("base64url");
 const prefix = "breinhap:{identity}:";
 
-// Lua keeps expiry, refresh ownership, and logout races atomic across replicas.
+// Lua keeps expiry and idle time atomic across replicas.
+// Lua keeps expiry, idle time and revocation markers atomic across replicas.
 const READ = `
 local raw = redis.call('GET', KEYS[1]); if not raw then return nil end
 local r = cjson.decode(raw)
@@ -34,28 +35,7 @@ const SAVE = `
 local r = cjson.decode(ARGV[1]); local now = tonumber(ARGV[2])
 if r.expires <= now then return 0 end
 if tonumber(redis.call('GET', r.subKey) or '-1') >= r.issuedAt or tonumber(redis.call('GET', r.sidKey) or '-1') >= r.issuedAt then return 0 end
-if ARGV[4] == 'update' then
-  if redis.call('GET', KEYS[2]) ~= ARGV[5] then return 0 end
-  local ttl = redis.call('PTTL', KEYS[1]); if ttl <= 0 then return 0 end
-  redis.call('SET', KEYS[1], ARGV[1], 'PX', math.min(ttl, r.expires - now)); return 1
-end
 local ok=redis.call('SET', KEYS[1], ARGV[1], 'PX', math.min(tonumber(r.idle or ARGV[3]), r.expires - now), 'NX'); if ok then return 1 end return 0`;
-// Separate from refresh ownership: step-up replaces only an existing, unrevoked session.
-const UPDATE = `
-local raw = redis.call('GET', KEYS[1]); if not raw then return 0 end
-local old = cjson.decode(raw); local r = cjson.decode(ARGV[1]); local now = tonumber(ARGV[2])
-local ttl = redis.call('PTTL', KEYS[1]); if ttl <= 0 or old.expires <= now or r.expires <= now then return 0 end
-if old.subKey ~= r.subKey or old.sidKey ~= r.sidKey or old.issuedAt ~= r.issuedAt or old.expires ~= r.expires then return 0 end
-if tonumber(redis.call('GET', old.subKey) or '-1') >= old.issuedAt or tonumber(redis.call('GET', old.sidKey) or '-1') >= old.issuedAt then return 0 end
-redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL'); return 1`;
-const LOGOUT = `
-if not redis.call('SET', KEYS[1], '1', 'EX', 300, 'NX') then return 0 end
-for i=2,#KEYS do
- local previous = tonumber(redis.call('GET', KEYS[i]) or '-1')
- if previous < tonumber(ARGV[1]) then redis.call('SET', KEYS[i], ARGV[1], 'PX', ARGV[2]) end
-end
-return 1`;
-const UNLOCK = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0`;
 const BUDGET = `local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end return n`;
 const ACCEPT = `
 local raw=redis.call('GET',KEYS[1]); if not raw or raw ~= ARGV[1] then return 0 end
@@ -141,7 +121,6 @@ export class IdentityStore {
 		this.key = key;
 		this.now = now;
 		this.workspace = workspace;
-		this.refreshLeaseMs = 30_000;
 	}
 	keyFor(kind, value) {
 		return `${prefix}${this.workspace}:${kind}:${digest(value)}`;
@@ -226,7 +205,7 @@ export class IdentityStore {
 			throw new Error("Corrupt session metadata");
 		return value;
 	}
-	async saveSession(id, value, lock, { kind = "session", idle } = {}) {
+	async saveSession(id, value, { kind = "session", idle } = {}) {
 		const key = this.keyFor(kind, id);
 		const record = {
 			payload: this.encode(key, value),
@@ -240,41 +219,28 @@ export class IdentityStore {
 		return (
 			Number(
 				await this.client.eval(SAVE, {
-					keys: [key, this.keyFor("refresh", id)],
+					keys: [key],
 					arguments: [
 						JSON.stringify(record),
 						String(this.now()),
 						String(IDLE_MS),
-						lock ? "update" : "create",
-						lock ?? "",
 					],
 				}),
 			) === 1
 		);
 	}
-	async updateSession(id, value) {
-		const key = this.keyFor("session", id);
-		const record = {
-			payload: this.encode(key, value), expires: value.expires, issuedAt: value.issuedAt,
-			subKey: this.keyFor("revoked-sub", value.sub), sidKey: this.keyFor("revoked-sid", value.sid),
-		};
-		return Number(await this.client.eval(UPDATE, {
-			keys: [key], arguments: [JSON.stringify(record), String(this.now())],
-		})) === 1;
-	}
 	async destroySession(id) {
 		await this.client.del(this.keyFor("session", id));
 	}
-	// ── breinhap#135: student sessions. The same atomic scripts, their own key kind and lifetimes. A
-	// management session id is not found here and a student session id is not found by getSession:
-	// the key differs, and the key is also the cipher's associated data.
+	// ── breinhap#135: student sessions, with their own key kind and lifetimes. The adults' sessions are
+	// app-auth's (accounts.mjs), in Postgres; the plain "session" kind is no longer written by the server.
 	async getStudentSession(id, touch = true) {
 		const value = await this.getSession(id, touch, "student-session");
 		return value?.kind === "student" ? value : null;
 	}
 	async saveStudentSession(id, value) {
 		if (value?.kind !== "student") throw new Error("Not a student session");
-		return this.saveSession(id, value, undefined, {
+		return this.saveSession(id, value, {
 			kind: "student-session",
 			idle: value.shared ? STUDENT_SHARED_IDLE_MS : STUDENT_IDLE_MS,
 		});
@@ -289,49 +255,6 @@ export class IdentityStore {
 	tag(purpose, value) {
 		const derived = createHmac("sha256", this.key).update(`breinhap tag v1:${purpose}`).digest();
 		return createHmac("sha256", derived).update(String(value)).digest("base64url");
-	}
-	async acquireRefresh(id) {
-		const token = randomBytes(24).toString("base64url");
-		return (await this.client.set(this.keyFor("refresh", id), token, {
-			NX: true,
-			PX: this.refreshLeaseMs,
-		}))
-			? token
-			: null;
-	}
-	async renewRefresh(id, token) {
-		return (
-			Number(
-				await this.client.eval(
-					"if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end return redis.call('PEXPIRE',KEYS[1],ARGV[2])",
-					{
-						keys: [this.keyFor("refresh", id)],
-						arguments: [token, String(this.refreshLeaseMs)],
-					},
-				),
-			) === 1
-		);
-	}
-	async releaseRefresh(id, token) {
-		await this.client.eval(UNLOCK, {
-			keys: [this.keyFor("refresh", id)],
-			arguments: [token],
-		});
-	}
-	async logout(claims) {
-		// A sid targets one browser's OIDC session. A sub-only logout targets all of that subject's sessions.
-		const marker = claims.sid
-			? this.keyFor("revoked-sid", claims.sid)
-			: this.keyFor("revoked-sub", claims.sub);
-		return (
-			Number(
-				await this.client.eval(LOGOUT, {
-					keys: [this.keyFor("logout-jti", claims.jti), marker],
-					// the marker outlives the longest session it can end (a student session, breinhap#135)
-					arguments: [String(claims.iat), String(STUDENT_ABSOLUTE_MS + 300_000)],
-				}),
-			) === 1
-		);
 	}
 	async audit(event, actor = "anonymous", target = "none") {
 		const key = `${prefix}${this.workspace}:audit`;

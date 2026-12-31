@@ -2,274 +2,163 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { createIdentity, ORIGIN } from "../src/identity.mjs";
+import { createIdentity, initialsOf, ORIGIN } from "../src/identity.mjs";
+import { manifest, validSubject } from "../src/platform.mjs";
+import { fakeAccounts } from "./fake-accounts.mjs";
 import { makeStore, member } from "./helpers.mjs";
 
-const request = (cookie, method = "GET", body = "") =>
-	Object.assign(Readable.from([body]), {
-		method,
-		headers: { cookie, origin: ORIGIN },
-	});
+// Who may do what, once somebody is signed in: memberships, step-up, invitations, sign-out.
+const request = (cookie, method = "GET", body = "", origin = ORIGIN) =>
+	Object.assign(Readable.from([body]), { method, headers: { cookie, ...(origin ? { origin } : {}) } });
+
 async function pilot() {
 	let time = Date.now();
-	let next = "admin";
-	let authAge = 0;
-	let refreshCount = 0;
-	let refreshHook = async () => {};
-	let coreDown = false;
 	const store = await makeStore(() => time);
-	const rows = new Map([
-		["admin", "breinhap.admin"],
-		["recipient", "breinhap.parent"],
-		["other", "breinhap.parent"],
-	]);
-	const grants = async (sub) => {
-		if (coreDown) throw new Error("core unavailable");
-		return {
-			appId: "breinhap",
-			subject: sub,
-			state: "active",
-			roles: [rows.get(sub) ?? "breinhap.student"],
-			permissions: rows.has(sub)
-				? [
-						"breinhap.management.access",
-						...(sub === "admin" ? ["breinhap.memberships.manage"] : []),
-					]
-				: ["breinhap.student.access"],
-		};
-	};
-	const provider = {
-		authorizationUrl: async (flow) =>
-			`https://id.asafarim.site/auth?state=${flow.state}`,
-		exchange: async () => ({
-			sub: next,
-			sid: `sid-${next}`,
-			issuedAt: Math.floor(time / 1000),
-			authTime: Math.floor(time / 1000) - authAge,
-			accessToken: "access",
-			refreshToken: "refresh-one",
-			expiresIn: 3600,
-		}),
-		userInfo: async (_token, sub) => ({ sub }),
-		refresh: async () => {
-			refreshCount++;
-			await refreshHook();
-			return {
-				accessToken: "renewed",
-				refreshToken: "refresh-two",
-				expiresIn: 3600,
-			};
-		},
-		logoutUrl: () => {
-			throw new Error("provider unavailable");
-		},
-	};
+	const students = new Set();
+	const accounts = fakeAccounts({ now: () => time });
 	await member(store, "admin", "breinhap.admin");
-	const identity = createIdentity({ provider, store, grants, now: () => time });
-	async function login(sub, age = 0) {
-		next = sub;
-		authAge = age;
-		const started = await identity.handle(
-			request(""),
-			new URL(`${ORIGIN}/auth/start`),
-		);
-		const flow = started.headers["Set-Cookie"][0].split(";")[0];
-		const state = new URL(started.headers.Location).searchParams.get("state");
-		const done = await identity.handle(
-			request(flow),
-			new URL(`${ORIGIN}/auth/callback?state=${state}&code=valid`),
-		);
-		assert.equal(done.status, 303);
-		return done.headers["Set-Cookie"][0].split(";")[0];
-	}
-	return {
-		store,
-		identity,
-		login,
-		rows,
-		grants,
-		provider,
-		time: () => time,
-		advance: (ms) => {
-			time += ms;
-		},
-		setRefresh: (fn) => {
-			refreshHook = fn;
-		},
-		refreshCount: () => refreshCount,
-		coreDown: () => {
-			coreDown = true;
-		},
-	};
+	const identity = createIdentity({ accounts, store, isStudent: async (sub) => students.has(sub), now: () => time });
+	return { store, identity, accounts, students, login: (sub, age = 0) => accounts.login(sub, { age }), advance: (ms) => (time += ms) };
 }
 
-test("current core grants AND workspace membership are required; bootstrap is explicit", async () => {
+test("a workspace membership is required, and ends access at once; an account linked to a learner never has it", async () => {
 	const p = await pilot();
-	const cookie = await p.login("recipient");
+	const cookie = p.login("recipient");
 	assert.equal(await p.identity.access(request(cookie)), "denied");
-	await member(p.store, "recipient", "breinhap.parent");
-	assert.equal(await p.identity.access(request(cookie)), "management");
-	p.rows.delete("recipient");
+	for (const role of ["breinhap.parent", "breinhap.tutor", "breinhap.teacher", "breinhap.admin"]) {
+		await member(p.store, "recipient", role);
+		assert.equal(await p.identity.access(request(cookie)), "management", role);
+	}
+	for (const role of ["breinhap.student", "admin", "", "constructor"]) {
+		await member(p.store, "recipient", role);
+		assert.equal(await p.identity.access(request(cookie)), "denied", role);
+		assert.equal(await p.identity.principal(request(cookie)), null, role);
+	}
+	await member(p.store, "recipient", "breinhap.admin");
+	p.students.add("recipient");
 	assert.equal(await p.identity.access(request(cookie)), "denied");
-	p.rows.set("recipient", "breinhap.parent");
+	assert.equal((await p.identity.privileged(request(cookie))).response.status, 403);
+	p.students.clear();
 	await p.store.revokeMember("recipient");
 	assert.equal(await p.identity.access(request(cookie)), "denied");
-	assert.equal(await p.store.membership("recipient"), null);
 });
 
-test("privileged actions require a current administrator membership and fresh verified auth_time", async () => {
+test("an account that was switched off, an old session and a forged cookie are signed out", async () => {
 	const p = await pilot();
-	const stale = await p.login("admin", 301);
-	assert.equal(
-		(await p.identity.privileged(request(stale))).response.status,
-		428,
-	);
-	const current = await p.login("admin");
-	assert.equal(
-		(await p.identity.privileged(request(current))).value.admin,
-		true,
-	);
-	p.rows.delete("admin");
-	assert.equal(
-		(await p.identity.privileged(request(current))).response.status,
-		403,
-	);
+	const cookie = p.login("admin");
+	assert.equal(await p.identity.access(request(cookie)), "management");
+	assert.equal(await p.identity.access(request("__Host-breinhap.sid=forged; role=admin")), "anonymous");
+	assert.equal(await p.identity.access(request("__Host-breinhap-session=" + "a".repeat(43))), "anonymous", "a cookie of the previous sign-in");
+	assert.equal(await p.identity.access(request(`${cookie}; ${p.login("other")}`)), "anonymous", "two session cookies");
+	p.accounts.revoke("admin");
+	assert.equal(await p.identity.access(request(cookie)), "anonymous");
+	const other = p.login("recipient");
+	p.advance(30 * 60_000);
+	assert.equal(await p.identity.access(request(other)), "anonymous");
+});
+
+test("privileged actions require a current administrator membership and a recent sign-in", async () => {
+	const p = await pilot();
+	const stale = await p.identity.privileged(request(p.login("admin", 301)), "/beheer");
+	assert.equal(stale.response.status, 428);
+	assert.match(stale.response.body, /href="\/login\?opnieuw=1&next=%2Fbeheer"/);
+	const current = p.login("admin");
+	assert.equal((await p.identity.privileged(request(current))).value.admin, true);
+	await p.store.revokeMember("admin");
+	assert.equal((await p.identity.privileged(request(current))).response.status, 403);
 });
 
 test("known-subject invitation rejects another identity and accepts once only with fresh auth and CSRF", async () => {
 	const p = await pilot();
 	const inviter = await p.store.membership("admin");
 	const token = randomBytes(32).toString("base64url");
-	await p.store.invite(token, {
-		subject: "recipient",
-		role: "breinhap.parent",
-		inviter: "admin",
-		inviterVersion: inviter.version,
-	});
-	const wrong = `${await p.login("other")}; __Host-breinhap-invitation=${token}`;
-	assert.equal((await p.identity.acceptInvitation(request(wrong))).status, 403);
-	const stale = `${await p.login("recipient", 301)}; __Host-breinhap-invitation=${token}`;
-	assert.equal((await p.identity.acceptInvitation(request(stale))).status, 428);
-	const correct = `${await p.login("recipient")}; __Host-breinhap-invitation=${token}`;
-	const req = request(correct);
+	const invite = `; __Host-breinhap-invitation=${token}`;
+	await p.store.invite(token, { subject: "recipient", role: "breinhap.parent", inviter: "admin", inviterVersion: inviter.version });
+	const accept = async (cookie, method, body) => (await p.identity.acceptInvitation(request(cookie + invite, method, body))).status;
+	assert.equal(await accept(p.login("other")), 403);
+	assert.equal(await accept(p.login("recipient", 301)), 428);
+	const correct = p.login("recipient");
+	p.students.add("recipient");
+	assert.equal(await accept(correct), 403, "an account linked to a learner");
+	p.students.clear();
+	const req = request(correct + invite);
 	assert.equal((await p.identity.acceptInvitation(req)).status, 200);
-	assert.equal(
-		(await p.identity.acceptInvitation(request(correct, "POST", "csrf=forged")))
-			.status,
-		403,
-	);
+	assert.equal(await accept(correct, "POST", "csrf=forged"), 403);
 	const body = `csrf=${req.managementSession.csrf}`;
-	assert.equal(
-		(await p.identity.acceptInvitation(request(correct, "POST", body))).status,
-		303,
-	);
+	assert.equal(await accept(correct, "POST", body), 303);
 	assert.equal(await p.identity.access(request(correct)), "management");
-	assert.equal(
-		(await p.identity.acceptInvitation(request(correct, "POST", body))).status,
-		403,
-	);
+	assert.equal(await accept(correct, "POST", body), 403);
 });
 
-test("revoked inviter authority and expired invitation grant nothing", async () => {
+test("an inviter without access and an expired invitation grant nothing", async () => {
 	const p = await pilot();
-	const inviter = await p.store.membership("admin");
 	const token = randomBytes(32).toString("base64url");
-	await p.store.invite(token, {
-		subject: "recipient",
-		role: "breinhap.parent",
-		inviter: "admin",
-		inviterVersion: inviter.version,
-	});
-	const cookie = `${await p.login("recipient")}; __Host-breinhap-invitation=${token}`;
-	p.rows.delete("admin");
-	assert.equal(
-		(await p.identity.acceptInvitation(request(cookie))).status,
-		403,
-	);
-	p.rows.set("admin", "breinhap.admin");
-	await p.store.client.del(p.store.keyFor("invite", token));
-	assert.equal(
-		(await p.identity.acceptInvitation(request(cookie))).status,
-		403,
-	);
-	assert.equal(await p.store.membership("recipient"), null);
+	const data = { subject: "recipient", role: "breinhap.parent", inviter: "admin", inviterVersion: (await p.store.membership("admin")).version };
+	const cookie = `${p.login("recipient")}; __Host-breinhap-invitation=${token}`;
+	await p.store.invite(token, data);
+	p.accounts.revoke("admin");
+	assert.equal((await p.identity.acceptInvitation(request(cookie))).status, 403);
+
+	const q = await pilot();
+	const again = `${q.login("recipient")}; __Host-breinhap-invitation=${token}`;
+	await q.store.invite(token, { ...data, inviterVersion: (await q.store.membership("admin")).version });
+	assert.equal((await q.identity.acceptInvitation(request(again))).status, 200);
+	await q.store.client.del(q.store.keyFor("invite", token));
+	assert.equal((await q.identity.acceptInvitation(request(again))).status, 403);
+	assert.equal(await q.store.membership("recipient"), null);
 });
 
-test("concurrent requests rotate a refresh token only once across application instances", async () => {
+test("an unreachable account database fails closed, never as signed out", async () => {
 	const p = await pilot();
-	const cookie = await p.login("admin");
-	p.advance(3600_000 - 5000);
-	let release;
-	const gate = new Promise((resolve) => {
-		release = resolve;
-	});
-	p.setRefresh(() => gate);
-	p.store.refreshLeaseMs = 120;
-	const first = p.identity.current(request(cookie));
-	while (p.refreshCount() === 0)
-		await new Promise((resolve) => setTimeout(resolve, 5));
-	const replica = createIdentity({
-		provider: p.provider,
-		store: p.store,
-		grants: p.grants,
-		now: p.time,
-	});
-	const second = replica.current(request(cookie));
-	await new Promise((resolve) => setTimeout(resolve, 250));
-	assert.equal(await p.store.acquireRefresh(cookie.split("=")[1]), null);
-	release();
-	assert.ok((await first).allowed);
-	assert.ok((await second).allowed);
-	assert.equal(p.refreshCount(), 1);
+	const cookie = p.login("admin");
+	p.accounts.unavailable = true;
+	await assert.rejects(p.identity.access(request(cookie)), /database unavailable/);
+	await assert.rejects(p.identity.principal(request(cookie)));
 });
 
-test("an in-flight refresh cannot resurrect a back-channel logout", async () => {
+test("signing out needs POST, this origin and the session's CSRF token, and ends the session", async () => {
 	const p = await pilot();
-	const cookie = await p.login("admin");
-	p.advance(3600_000 - 5000);
-	let release;
-	const gate = new Promise((resolve) => {
-		release = resolve;
-	});
-	p.setRefresh(() => gate);
-	const pending = p.identity.current(request(cookie));
-	while (p.refreshCount() === 0)
-		await new Promise((resolve) => setTimeout(resolve, 5));
-	await p.store.logout({
-		jti: "revocation",
-		sid: "sid-admin",
-		iat: Math.floor(p.time() / 1000),
-	});
-	release();
-	assert.equal(await pending, null);
-	assert.equal(await p.identity.current(request(cookie)), null);
-});
-
-test("permission-service outage fails closed and local logout still destroys the session", async () => {
-	const p = await pilot();
-	const cookie = await p.login("admin");
+	const cookie = p.login("admin");
 	const req = request(cookie);
 	await p.identity.current(req);
-	p.coreDown();
-	await assert.rejects(p.identity.access(request(cookie)), /core unavailable/);
-	const result = await p.identity.handle(
-		request(cookie, "POST", `csrf=${req.managementSession.csrf}`),
-		new URL(`${ORIGIN}/afmelden`),
-	);
-	assert.equal(result.status, 303);
-	assert.equal(result.headers.Location, "/login?logged-out=1");
+	const url = new URL(`${ORIGIN}/afmelden`);
+	const out = (...args) => p.identity.handle(request(...args), url);
+	const body = `csrf=${req.managementSession.csrf}`;
+	assert.equal((await out(cookie)).status, 405);
+	for (const origin of ["https://attacker.test", "null", ""]) assert.equal((await out(cookie, "POST", body, origin)).status, 403);
+	assert.equal((await out(cookie, "POST", "csrf=forged")).status, 403);
+	assert.equal(await p.identity.access(request(cookie)), "management");
+	const done = await out(cookie, "POST", body);
+	assert.equal(done.headers.Location, "/login?logged-out=1");
+	assert.ok(done.headers["Set-Cookie"].every((c) => c.includes("Max-Age=0")));
 	assert.equal(await p.identity.access(request(cookie)), "anonymous");
+	// already signed out: the cookies are cleared, nothing else happens
+	assert.equal((await out("", "POST")).status, 303);
 });
 
 test("one requester exhausting sign-in attempts does not block another requester", async () => {
 	const p = await pilot();
-	const start = async (address) => {
-		const req = request("");
+	const start = async (address, n) => {
+		const req = request("", "POST", `email=p${n}%40example.test`);
 		req.headers["x-breinhap-client-address"] = address;
-		return p.identity.handle(req, new URL(`${ORIGIN}/auth/start`));
+		return (await p.identity.handle(req, new URL(`${ORIGIN}/login`))).status;
 	};
-	for (let n = 0; n < 30; n++)
-		assert.equal((await start("192.0.2.1")).status, 303);
-	assert.equal((await start("192.0.2.1")).status, 429);
-	assert.equal((await start("192.0.2.2")).status, 303);
+	for (let n = 0; n < 30; n++) assert.equal(await start("192.0.2.1", n), 303);
+	assert.equal(await start("192.0.2.1", 31), 429);
+	assert.equal(await start("192.0.2.2", 32), 303);
+});
+
+test("initials for breinhap.com's account menu come only from letters and digits of the e-mail's local part", () => {
+	assert.equal(initialsOf("jan.peeters@example.test"), "JP");
+	assert.equal(initialsOf("émile@example.test"), "É");
+	assert.equal(initialsOf("a_b_c@example.test"), "AB");
+	assert.equal(initialsOf("<b>@example.test"), "B");
+	for (const nothing of ["+@example.test", "", undefined, null, 42]) assert.equal(initialsOf(nothing), "");
+});
+
+test("account ids are checked for their shape; the manifest names the five roles", () => {
+	for (const bad of [".", "..", "", "a/b", "x".repeat(401), undefined]) assert.equal(validSubject(bad), false);
+	assert.equal(validSubject("0b0e3a52-0c1f-4a7e-9d53-0d8f2b6f7a11"), true);
+	assert.equal(manifest.roles.length, 5);
+	assert.deepEqual(manifest.roles.find((role) => role.key === "breinhap.student").grants, ["breinhap.student.access"]);
 });

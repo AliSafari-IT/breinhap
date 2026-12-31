@@ -79,7 +79,7 @@ test("the whole life of a practice link, from authoring to deletion", async () =
 test("the platform manifest exposes no learner or blanket public path", async () => {
 	const manifest = JSON.parse(await readFile(new URL("../platform.app.json", import.meta.url), "utf8"));
 	for (const path of manifest.auth.publicPaths) {
-		assert.ok(!path.startsWith("/p"), path);
+		assert.ok(path !== "/p" && !path.startsWith("/p/"), path);
 		assert.notEqual(path, "/");
 		assert.ok(!path.includes("*"), path);
 	}

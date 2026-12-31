@@ -1,17 +1,17 @@
 {
 	"name": "@breinhap/management",
-	"version": "0.2.51",
+	"version": "0.3.0",
 	"private": true,
 	"type": "module",
 	"scripts": {
 		"start": "node src/server.mjs",
-		"typecheck": "node --check src/server.mjs && node --check src/publishing.mjs && node --check src/publishing-page.mjs && node --check src/assignments.mjs && node --check src/assignments-page.mjs && node --check src/learner-accounts.mjs && node --check src/progress.mjs && node --check src/directory-pages.mjs && node --check src/practice/model.mjs && node --check src/practice/store.mjs && node --check src/practice/learner.mjs && node --check src/practice/authoring.mjs && node --check src/packs-page.mjs && node --check src/learner-server.mjs && node --check src/learner/pages.mjs && node --check src/learner/messages.mjs && node --check src/learner/narration.mjs && node --check src/learner/narration.js && node --check src/practice/maintenance.mjs && node --check src/learner/http.mjs && node --check src/learner/student.mjs && node --check src/learner/student-pages.mjs && node --check src/identity.mjs && node --check src/store.mjs && node --check src/startup.mjs",
+		"typecheck": "node --check src/server.mjs && node --check src/identity.mjs && node --check src/accounts.mjs && node --check src/account-import.mjs && node --check src/bootstrap.mjs && node --check scripts/build-account.mjs && node --check src/publishing.mjs && node --check src/publishing-page.mjs && node --check src/assignments.mjs && node --check src/assignments-page.mjs && node --check src/learner-accounts.mjs && node --check src/progress.mjs && node --check src/directory-pages.mjs && node --check src/practice/model.mjs && node --check src/practice/store.mjs && node --check src/practice/learner.mjs && node --check src/practice/authoring.mjs && node --check src/packs-page.mjs && node --check src/learner-server.mjs && node --check src/learner/pages.mjs && node --check src/learner/messages.mjs && node --check src/learner/narration.mjs && node --check src/learner/narration.js && node --check src/practice/maintenance.mjs && node --check src/learner/http.mjs && node --check src/learner/student.mjs && node --check src/learner/student-pages.mjs && node --check src/identity.mjs && node --check src/store.mjs && node --check src/startup.mjs",
 		"test": "node test/run.mjs",
+		"build:account": "node scripts/build-account.mjs",
 		"build:selector": "node scripts/build-locale-selector.mjs"
 	},
 	"dependencies": {
-		"jose": "6.2.15",
-		"openid-client": "6.8.9",
+		"@asafarim/app-auth": "file:vendor/asafarim-app-auth-1.0.0.tgz",
 		"pdfjs-dist": "6.4.299",
 		"pg": "8.23.1",
 		"redis": "6.3.1",
@@ -19,6 +19,7 @@
 	},
 	"devDependencies": {
 		"@asafarim/country-language-selector": "0.5.3",
+		"@simplewebauthn/browser": "14.2.0",
 		"esbuild": "0.28.2",
 		"playwright": "1.64.1",
 		"react": "19.3.0",

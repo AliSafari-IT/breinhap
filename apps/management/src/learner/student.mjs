@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { AssignmentError } from "../assignments.mjs";
 import { initialsOf } from "../identity.mjs";
 import { LearnerAccountError } from "../learner-accounts.mjs";
-import { managementAccess, roleLabels, validSubject } from "../platform.mjs";
+import { roleLabels, validSubject } from "../platform.mjs";
 import { STUDENT_ABSOLUTE_MS, STUDENT_SHARED_ABSOLUTE_MS } from "../store.mjs";
 import { clear, cookie, label, readCookie, readForm } from "./http.mjs";
 import { t } from "./messages.mjs";
@@ -30,7 +30,7 @@ import {
 /**
  * Student sign-in on breinhap.com/p (breinhap#135).
  *
- *   GET/POST /p/aanmelden        the e-mail address; ASafariM e-mails a six-digit code
+ *   GET/POST /p/aanmelden        the e-mail address; Breinhap e-mails a six-digit code
  *   GET/POST /p/aanmelden/code   that code; a student session starts
  *   GET/POST /p/koppelen         the link code, once (LearnerAccounts.redeem, breinhap#134)
  *   GET      /p/mijn             the assignments available to this learner (breinhap#136)
@@ -48,12 +48,13 @@ import {
  * nothing and says so; a failed write says so and offers the same step again; progress made on
  * another publication is never continued. A POST without `doe` is #136's unsaved replay ("Nog eens").
  *
- * The sign-in is the same headless e-mail code the adults use: the same client, the same budgets,
- * the same single-use flow entries. What differs is the session: its own cookie
+ * The sign-in is the same e-mail code the adults use (accounts.mjs): the same accounts, the same
+ * budgets, the same single-use flow entries. What differs is the session: its own cookie
  * (`__Secure-bh-student`, Path=/p, HttpOnly, SameSite=Lax) and its own store entries, which the
  * management site cannot read; no management cookie is read or set here. An adult account gets no
  * student session and is pointed to management. The e-mail address lives only in the ten-minute
- * sign-in flow entry: the session and the database hold the ASafariM subject, never the address.
+ * sign-in flow entry and in Breinhap's account table: the session, the directory and the progress hold
+ * only the account id.
  * Every POST needs the exact Origin and a CSRF token; nothing secret is put in a URL or a log.
  */
 export const STUDENT_COOKIE = "__Secure-bh-student";
@@ -81,10 +82,9 @@ export function createStudentRoutes({
 	origin,
 	// the identity store: flows, budgets, student sessions, adult memberships
 	store,
-	// ASafariM's headless client and the cached "is this account still allowed" check, as management uses them
-	headless,
+	// e-mail codes from Breinhap's own accounts (accounts.mjs, `students`), and whether an account is still active
+	auth,
 	stillActive,
-	grants,
 	// breinhap#134: redeeming a code and reading the current link
 	learnerAccounts,
 	// breinhap#136: the learner read boundary for assignments, and the recorded voices for read-aloud
@@ -103,9 +103,9 @@ export function createStudentRoutes({
 		const member = await store.membership(sub);
 		return member?.active === true && Object.hasOwn(roleLabels, member.role) && member.role !== "breinhap.student";
 	};
-	/** At sign-in: a member, someone who asked for an adult role, or an account ASafariM knows as an adult. */
+	/** At sign-in: a member, or someone who asked for an adult role. */
 	const adultAccount = async (sub) =>
-		(await adultMember(sub)) || Boolean(await store.roleRequest(sub)) || managementAccess(await grants(sub), sub).adult;
+		(await adultMember(sub)) || Boolean(await store.roleRequest(sub));
 
 	/**
 	 * The student session of this request, checked again on every request, with the current link.
@@ -115,7 +115,7 @@ export function createStudentRoutes({
 		const id = readCookie(req, STUDENT_COOKIE);
 		const saved = id ? await store.getStudentSession(id, touch) : null;
 		if (!saved) return null;
-		if (!(await stillActive(saved.sub)).active || (await adultMember(saved.sub))) {
+		if (!(await stillActive(saved.sub)) || (await adultMember(saved.sub))) {
 			await store.destroyStudentSession(id);
 			return null;
 		}
@@ -457,7 +457,7 @@ export function createStudentRoutes({
 					!(await store.budget("start-email", 5, 900, email))
 				)
 					return page(429, "stErrBusy", email, wait);
-				const sent = await headless.startEmail({ email, locale: lang, intent: "signin", ...(isIP(requester) ? { clientIp: requester } : {}) });
+				const sent = await auth.startEmail({ email, locale: lang, intent: "signin", ...(isIP(requester) ? { clientIp: requester } : {}) });
 				if (!sent.ok) {
 					if (sent.error === "invalid_email") return page(400, "stErrEmail", email);
 					if (sent.error === "send_failed" || sent.error === "unavailable") return page(503, "stErrDown", email);
@@ -490,13 +490,13 @@ export function createStudentRoutes({
 			if (!(await store.budget("verify-ip", 30, 600, requester))) return page(429, "stErrBusy", wait);
 			const code = String(form.code ?? "").replace(/\s/g, "");
 			if (!/^\d{6}$/.test(code)) return page(400, "stErrCode");
-			const result = await headless.verifyEmail({ challenge: flow.challenge, email: flow.email, code, ...(isIP(requester) ? { clientIp: requester } : {}) });
+			const result = await auth.verifyEmail({ challenge: flow.challenge, email: flow.email, code, ...(isIP(requester) ? { clientIp: requester } : {}) });
 			if (!result.ok) {
 				if (result.error === "not_connected" || result.error === "revoked") {
 					await store.takeFlow(token);
 					return restart(403, "stErrRefused");
 				}
-				if (result.error === "rate_limited") return page(429, "stErrBusy", wait);
+				if (result.error === "rate_limited" || result.error === "cooldown") return page(429, "stErrBusy", wait);
 				if (result.error === "unavailable") return page(503, "stErrDown");
 				return page(400, result.error === "expired" ? "stErrExpired" : "stErrCode");
 			}

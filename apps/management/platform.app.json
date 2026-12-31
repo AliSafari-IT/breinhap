@@ -1,7 +1,7 @@
 {
 	"id": "breinhap",
 	"name": "Breinhap beheer",
-	"version": "0.2.51",
+	"version": "0.3.0",
 	"platform": ">=0.1 <1",
 	"owner": "ASafariM Digital",
 	"domains": {
@@ -15,7 +15,7 @@
 			"ready": "/readyz"
 		},
 		"resources": {
-			"memory": "128m",
+			"memory": "256m",
 			"cpus": 0.25
 		}
 	},
@@ -23,7 +23,7 @@
 		"engine": "none"
 	},
 	"auth": {
-		"client": "oidc",
+		"client": "none",
 		"publicPaths": [
 			"/healthz",
 			"/readyz",
@@ -34,9 +34,10 @@
 			"/login/code",
 			"/login/opnieuw",
 			"/auth/start",
-			"/auth/callback",
-			"/auth/backchannel-logout",
+			"/auth/session",
+			"/api/auth",
 			"/auth/invite-link",
+			"/passkey-login.js",
 			"/session.js",
 			"/editor.js",
 			"/theme.js",
@@ -58,7 +59,7 @@
 		},
 		{
 			"key": "breinhap.memberships.manage",
-			"description": "Invite and revoke adult pilot members in the configured workspace; cannot grant ASafariM roles"
+			"description": "Invite and revoke adult pilot members in the configured workspace; cannot make another administrator"
 		}
 	],
 	"roles": [
@@ -84,9 +85,10 @@
 		}
 	],
 	"secrets": [
-		"ASAFARIM_REGISTRY_CREDENTIAL",
 		"REDIS_URL",
-		"SESSION_ENCRYPTION_KEY"
+		"SESSION_ENCRYPTION_KEY",
+		"DATABASE_URL",
+		"SMTP_PASSWORD"
 	],
 	"ui": {
 		"glyph": "BH",

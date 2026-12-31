@@ -22,3 +22,5 @@
 !management/package.json
 !management/package-lock.json
 !management/platform.app.json
+!management/vendor
+!management/vendor/*.tgz

@@ -5,6 +5,7 @@ import { after, test } from "node:test";
 import { manifest } from "../src/platform.mjs";
 import { createIdentity } from "../src/identity.mjs";
 import { createManagementServer } from "../src/server.mjs";
+import { fakeAccounts } from "./fake-accounts.mjs";
 import { makeStore, member } from "./helpers.mjs";
 
 const servers = [];
@@ -175,55 +176,28 @@ test("management image and routing never replace student deployment", async () =
 });
 
 test("HTTP sign-in and logout compose with the protected management shell", async () => {
-	let state;
-	let fresh;
 	const store = await makeStore();
 	await member(store, "person", "breinhap.parent");
-	const identity = createIdentity({
-		store,
-		provider: {
-			authorizationUrl: async (flow) => {
-				state = flow.state;
-				fresh = flow.fresh;
-				return `https://id.asafarim.site/auth?state=${state}`;
-			},
-			exchange: async () => ({
-				sub: "person",
-				sid: "browser",
-				authTime: Math.floor(Date.now() / 1000),
-				issuedAt: Math.floor(Date.now() / 1000),
-				accessToken: "secret",
-				expiresIn: 3600,
-			}),
-			userInfo: async () => ({ sub: "person" }),
-			logoutUrl: () => "https://id.asafarim.site/session/end",
-		},
-		grants: async () => ({
-			appId: "breinhap",
-			subject: "person",
-			state: "active",
-			roles: ["breinhap.parent"],
-			permissions: ["breinhap.management.access"],
-		}),
-	});
+	const accounts = fakeAccounts();
+	const identity = createIdentity({ store, accounts });
 	const get = await client({ identity });
 	const signIn = await get("/aanmelden");
 	assert.equal(signIn.status, 200);
-	assert.match(signIn.body, /Aanmelden met ASafariM/);
-	// the same page in every language, with the selector and the shared cookie (ASafariM's headless sign-in is off)
-	for (const [lang, title, button] of [["en", "Sign in", "Sign in with ASafariM"], ["fr", "Se connecter", "Se connecter avec ASafariM"], ["de", "Anmelden", "Mit ASafariM anmelden"]]) {
+	assert.match(signIn.body, /Stuur me een code/);
+	// the same page in every language, with the selector and the shared cookie 
+	for (const [lang, title, button] of [["en", "Sign in", "Send me a code"], ["fr", "Se connecter", "M'envoyer un code"], ["de", "Anmelden", "Code senden"]]) {
 		const page = await get(`/login?lang=${lang}`);
 		assert.equal(page.status, 200);
 		assert.match(page.body, new RegExp(`<html lang="${lang}">`));
 		assert.match(page.body, new RegExp(`<h1 id="auth-title">${title}</h1>`));
-		assert.ok(page.body.includes(`href="/auth/start">${button} `), lang);
+		assert.ok(page.body.includes(`class="action-block">${button} `), lang);
 		assert.ok(page.body.includes(`data-locale-selector data-lang="${lang}"`), lang);
 		assert.match([page.headers["set-cookie"] ?? ""].flat().join(), new RegExp(`breinhap-lang=${lang}; Path=/; Secure; SameSite=Lax; Max-Age=31536000; Domain=breinhap\\.com`));
 	}
 	const register = await get("/register?lang=en");
 	assert.match(register.body, /<h1 id="auth-title">Create an account<\/h1>/);
-	assert.match(register.body, /All you need is an ASafariM account and a role\./);
-	assert.match(register.body, /Confirm who you are/);
+	assert.match(register.body, /confirm your e-mail/);
+	assert.match(register.body, /Confirm your e-mail/);
 	assert.doesNotMatch(register.body, /Maak een account voor|Bevestig wie je bent/);
 	assert.ok(signIn.body.includes(`Breinhap beheer · ${manifest.version}`));
 	assert.equal((await get("/readyz")).status, 200);
@@ -233,12 +207,7 @@ test("HTTP sign-in and logout compose with the protected management shell", asyn
 		assert.equal(icon.status, 200, path);
 		assert.match(icon.headers["content-type"], new RegExp(type.replace("+", "\\+")), path);
 	}
-	const start = await get("/auth/start");
-	const flowCookie = start.headers["set-cookie"][0].split(";")[0];
-	const callback = await get(`/auth/callback?code=valid&state=${state}`, {
-		headers: { Cookie: flowCookie },
-	});
-	const session = callback.headers["set-cookie"][0].split(";")[0];
+	const session = accounts.login("person");
 	const home = await get("/", { headers: { Cookie: session } });
 	assert.equal(home.status, 200);
 	assert.match(home.body, /Je rollen: Ouder/);
@@ -249,14 +218,14 @@ test("HTTP sign-in and logout compose with the protected management shell", asyn
 		assert.equal(again.status, 303, path);
 		assert.equal(again.headers.location, "/", path);
 	}
-	// "Wissel van account": the page stays, and its button asks ASafariM for a new sign-in (prompt=login), so
-	// ASafariM's open session does not sign the same person straight back in.
+	// "Wissel van account": the page stays, so somebody else can sign in
 	const switching = await get("/login?switch=1&lang=en", { headers: { Cookie: session } });
 	assert.equal(switching.status, 200);
-	assert.ok(switching.body.includes('href="/auth/start?fresh=1">Sign in with ASafariM '));
 	assert.ok(switching.body.includes('href="/login?switch=1&amp;lang=fr"'));
-	await get("/auth/start?fresh=1", { headers: { Cookie: session } });
-	assert.equal(fresh, true);
+	// links from before Breinhap had its own accounts still lead to the sign-in page
+	assert.equal((await get("/auth/start?web=1&next=%2Finstellingen&lang=fr")).headers.location, "/login?next=%2Finstellingen&lang=fr");
+	assert.equal((await get("/auth/start?next=https%3A%2F%2Fevil.example")).headers.location, "/login");
+	assert.equal((await get("/auth/callback?code=x&state=y")).headers.location, "/login");
 	// breinhap.com (same-site) may read the session state for its navbar; other origins may not.
 	const fromSite = await get("/auth/session", {
 		headers: { Cookie: session, Origin: "https://breinhap.com" },
@@ -296,9 +265,9 @@ test("HTTP sign-in and logout compose with the protected management shell", asyn
 	// signing in from there comes back there: the sign-in page keeps the (allowlisted) destination, also when
 	// switching language; anything not allowlisted becomes "/"
 	const loginToSettings = await get("/login?next=%2Finstellingen&lang=en");
-	assert.ok(loginToSettings.body.includes('href="/auth/start?next=%2Finstellingen"'));
+	assert.ok(loginToSettings.body.includes('<input type="hidden" name="next" value="/instellingen">'));
 	assert.ok(loginToSettings.body.includes('href="/login?next=%2Finstellingen&amp;lang=fr"'));
-	assert.ok((await get("/login?next=https%3A%2F%2Fevil.example")).body.includes('href="/auth/start"'));
+	assert.ok((await get("/login?next=https%3A%2F%2Fevil.example")).body.includes('<input type="hidden" name="next" value="/">'));
 	assert.equal((await get("/login?next=%2Finstellingen", { headers: { Cookie: session } })).headers.location, "/instellingen");
 	assert.equal((await get("/login?next=%2F%2Fevil.example", { headers: { Cookie: session } })).headers.location, "/");
 	const settings = await get("/instellingen?lang=en", { headers: { Cookie: session } });
@@ -309,6 +278,9 @@ test("HTTP sign-in and logout compose with the protected management shell", asyn
 	for (const reading of ["fr", "en", "de"]) assert.ok(!settings.body.includes(`name="voice-${reading}"`), reading);
 	assert.ok(settings.body.includes('There are no recorded voices for <span lang="fr">Français</span>, <span lang="en">English</span>, <span lang="de">Deutsch</span> yet.'));
 	assert.match(home.body, /<a href="\/instellingen">Instellingen<\/a>/);
+	// passkeys and signed-in devices are drawn by a script of this host, in the page's language
+	assert.match(settings.body, /<script src="\/account-security\.js" defer><\/script>/);
+	assert.match(settings.body, /data-account-security data-lang="en"/);
 	const settingsCsrf = /name="csrf" value="([^"]+)"/.exec(settings.body)[1];
 	const post = (body, origin = "https://management.breinhap.com") =>
 		get("/instellingen?lang=en", { method: "POST", headers: { Cookie: session, Origin: origin }, body });
@@ -353,7 +325,7 @@ test("an administrative dependency outage returns unavailable rather than denied
 	assert.doesNotMatch(response.body, /private dependency detail/);
 });
 
-test("management release versions agree and its launcher remains grant-filtered", async () => {
+test("management release versions agree and its launcher stays private", async () => {
 	const pkg = JSON.parse(
 		await readFile(new URL("../package.json", import.meta.url), "utf8"),
 	);
