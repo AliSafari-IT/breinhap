@@ -4,7 +4,7 @@ import { DirectoryError, ROLES } from "./directory.mjs";
 import { digest } from "./store.mjs";
 
 /**
- * The link between a learner profile and a student's ASafariM account, made with a one-time
+ * The link between a learner profile and a student's Breinhap account, made with a one-time
  * link code (breinhap#134).
  *
  * A learner profile has no account; an adult creates a code and hands it to the student, who

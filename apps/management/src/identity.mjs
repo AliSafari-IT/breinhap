@@ -2,17 +2,14 @@ import { cleanVoices } from "./voices.mjs";
 import { tr, ui } from "./workspace-i18n.mjs";
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
-import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
-import * as oidc from "openid-client";
-import { localeOf, langCookie, LANGUAGES } from "./account/i18n.mjs";
+import { localeOf, langCookie } from "./account/i18n.mjs";
 import { codePage, emailPage, maskEmail } from "./account/pages.mjs";
-import { managementAccess, roleLabels, validSubject } from "./platform.mjs";
-import { ABSOLUTE_MS, SELF_SERVICE_ROLES } from "./store.mjs";
+import { roleLabels } from "./platform.mjs";
+import { digest, SELF_SERVICE_ROLES } from "./store.mjs";
 
 export const ORIGIN = "https://management.breinhap.com";
 export const SITE_ORIGIN = "https://breinhap.com";
 export const TERMS_VERSION = "2026-11-08";
-const SESSION = "__Host-breinhap-session";
 const FLOW = "__Host-breinhap-login";
 const INVITE = "__Host-breinhap-invitation";
 const random = () => randomBytes(32).toString("base64url");
@@ -27,8 +24,6 @@ const message = (status, body) => ({ status, body });
 const stepUpTo = (href) =>
 	message(428, ui`Bevestig eerst opnieuw je identiteit. <a href="${href}">Opnieuw aanmelden</a>`);
 const html = (status, body, headers = {}) => ({ status, body, type: "text/html; charset=utf-8", headers });
-/** How long a headless account check is reused before asking identity again. */
-const STATUS_CACHE_MS = 60_000;
 const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[^\s@<>"]{2,}$/;
 /** Only local management destinations may survive an authentication round trip. */
 export function safeNext(value) {
@@ -76,182 +71,56 @@ export const csrfValid = (req, form, session) =>
 	req.headers.origin === ORIGIN &&
 	form.getAll("csrf").length === 1 &&
 	form.get("csrf") === session.csrf;
-export function isFresh(session, now = Date.now()) {
-	return (
-		Number.isFinite(session.authTime) &&
-		session.authTime <= now / 1000 + 5 &&
-		now / 1000 - session.authTime <= 300
-	);
-}
+/** Whether this person signed in recently enough for changes in "Toegang beheren" (accounts.mjs, FRESH_MINUTES). */
+export const isFresh = (session) => session.fresh === true;
+
+/** The app-auth routes the pages' own scripts call; everything else happens on Breinhap's server-rendered pages. */
+const BROWSER_ROUTES = /^\/api\/auth\/(passkey\/(login|register)\/(options|verify)|passkeys(\/(rename|delete))?|sessions(\/(revoke|revoke-others))?|activity)$/;
 
 export function createIdentity({
-	provider,
-	grants,
+	/** Breinhap's own accounts (accounts.mjs): who somebody is. */
+	accounts,
+	/** IdentityStore: memberships, role requests, invitations, sign-in forms, voices. */
 	store,
-	now = Date.now,
+	/** Whether an account is linked to a learner profile: such an account never gets adult access. */
+	isStudent = async () => false,
 	audit = store ? store.audit.bind(store) : async () => {},
-	// breinhap#signup: Breinhap's own sign-in pages, e-mail codes sent by ASafariM (app-sdk/headless).
-	headless,
+	now = Date.now,
+	/** breinhap#135: students may sign in on breinhap.com/p. Off until Breinhap's owner switches it on. */
+	studentSignIn = false,
 	version = "",
 }) {
 	if (!store) throw new Error("A shared identity store is required");
-	const stepUpLink = (next = "/") => headless
-		? `/login?opnieuw=1&next=${encodeURIComponent(safeNext(next))}`
-		: "/auth/start?fresh=1";
+	if (!accounts) throw new Error("Breinhap's accounts are required");
+	const stepUpLink = (next = "/") => `/login?opnieuw=1&next=${encodeURIComponent(safeNext(next))}`;
 	const stepUp = (next) => stepUpTo(stepUpLink(next));
-	const statusCache = new Map();
-	/** Whether identity still lets this account use Breinhap (revoked accounts lose their session). */
-	async function stillActive(sub) {
-		const cached = statusCache.get(sub);
-		if (cached && cached.at > now() - STATUS_CACHE_MS) return cached;
-		const answer = { ...(await headless.principal(sub)), at: now() };
-		if (statusCache.size > 5000) statusCache.clear();
-		statusCache.set(sub, answer);
-		return answer;
-	}
 	const requesterOf = (req) => {
 		// Caddy overwrites this header with its transport peer, only for rate limiting.
 		const forwarded = req.headers["x-breinhap-client-address"];
 		return typeof forwarded === "string" && isIP(forwarded) ? forwarded : (req.socket?.remoteAddress ?? "direct");
 	};
-	async function session(req, touch = true) {
-		const id = readCookie(req, SESSION);
-		let saved = id ? await store.getSession(id, touch) : null;
-		if (!saved) return null;
-		if (saved.tokenExpires <= now() + 10_000) {
-			if (!saved.refreshToken) {
-				await store.destroySession(id);
-				return null;
-			}
-			let lock = await store.acquireRefresh(id);
-			if (!lock) {
-				for (let attempt = 0; attempt < 50; attempt++) {
-					await new Promise((resolve) => setTimeout(resolve, 100));
-					saved = await store.getSession(id, false);
-					if (!saved) return null;
-					if (saved.tokenExpires > now() + 10_000) return { id, saved };
-				}
-				saved = await store.getSession(id, false);
-				if (!saved) return null;
-				if (saved.tokenExpires > now() + 10_000) return { id, saved };
-				lock = await store.acquireRefresh(id);
-				if (!lock) throw new Error("Refresh busy");
-			}
-			let renewing = null;
-			let leaseLost = false;
-			const renewal = setInterval(
-				() => {
-					if (renewing) return;
-					renewing = store
-						.renewRefresh(id, lock)
-						.then(
-							(ok) => {
-								if (!ok) leaseLost = true;
-							},
-							() => {
-								leaseLost = true;
-							},
-						)
-						.finally(() => {
-							renewing = null;
-						});
-				},
-				Math.max(10, Math.floor(store.refreshLeaseMs / 3)),
-			);
-			renewal.unref();
-			try {
-				saved = await store.getSession(id, false);
-				if (!saved) return null;
-				if (saved.tokenExpires <= now() + 10_000) {
-					let tokens;
-					try {
-						tokens = await provider.refresh(saved.refreshToken, saved.sub);
-					} catch (error) {
-						if (error.status === 400 || error.status === 401) {
-							await store.destroySession(id);
-							return null;
-						}
-						throw error;
-					}
-					if (
-						typeof tokens.accessToken !== "string" ||
-						!Number.isFinite(tokens.expiresIn) ||
-						tokens.expiresIn <= 0
-					)
-						throw new Error("Invalid refreshed token");
-					saved = {
-						...saved,
-						accessToken: tokens.accessToken,
-						refreshToken: tokens.refreshToken ?? saved.refreshToken,
-						tokenExpires: now() + tokens.expiresIn * 1000,
-					};
-					await renewing;
-					if (leaseLost) throw new Error("Refresh ownership lost");
-					if (!(await store.saveSession(id, saved, lock))) return null;
-				}
-			} finally {
-				clearInterval(renewal);
-				await renewing;
-				await store.releaseRefresh(id, lock);
-			}
-		}
-		return { id, saved };
-	}
 	async function current(req, touch = true) {
-		const value = await session(req, touch);
-		if (!value) return null;
-		if (value.saved.method === "headless") {
-			if (!headless) {
-				await store.destroySession(value.id);
-				return null;
-			}
-			if (!(await stillActive(value.saved.sub)).active) {
-				await store.destroySession(value.id);
-				return null;
-			}
-		} else
-			try {
-				const profile = await provider.userInfo(
-					value.saved.accessToken,
-					value.saved.sub,
-				);
-				if (profile.sub !== value.saved.sub)
-					throw new Error("Identity subject mismatch");
-			} catch (error) {
-				if (error.status === 401) {
-					await store.destroySession(value.id);
-					return null;
-				}
-				throw error;
-			}
-		const grant = managementAccess(
-			await grants(value.saved.sub),
-			value.saved.sub,
-		);
+		const session = await accounts.session(req, touch);
+		if (!session) return null;
+		const value = {
+			id: digest(session.token),
+			saved: { sub: session.sub, email: session.email, fresh: session.fresh, csrf: store.tag("management-csrf", session.token) },
+		};
 		const membership = await store.membership(value.saved.sub);
-		// ASafariM proves who someone is; the Breinhap membership says which adult role they have. A
-		// self-chosen role becomes a membership only after a Breinhap administrator approves it. The
-		// administrator role itself still needs the matching ASafariM grant, and an account that ASafariM
-		// knows only as a student never gets adult access.
-		const studentOnly = grant.roleKeys.length > 0 && !grant.adult;
+		// app-auth proves who someone is; the Breinhap membership says which adult role they have. A self-chosen
+		// role becomes a membership only after a Breinhap administrator approves it, the first administrator is
+		// made on the server (bootstrap.mjs), and a student's account never gets adult access.
+		const studentOnly = await isStudent(value.saved.sub);
 		const allowed =
+			!studentOnly &&
 			membership?.active === true &&
-			Object.hasOwn(roleLabels, membership.role) &&
-			(membership.role === "breinhap.admin"
-				? grant.access === "management" &&
-					grant.roleKeys.includes("breinhap.admin")
-				: SELF_SERVICE_ROLES.includes(membership.role) && !studentOnly);
-		// Check again after network calls: logout/expiry may have happened during validation.
-		if (!(await store.getSession(value.id, false))) return null;
+			(membership.role === "breinhap.admin" || SELF_SERVICE_ROLES.includes(membership.role));
 		req.managementSession = {
 			csrf: value.saved.csrf,
 			email: value.saved.email ?? "",
 			roles: allowed ? [roleLabels[membership.role]] : [],
-			fresh: isFresh(value.saved, now()),
-			admin:
-				allowed &&
-				membership.role === "breinhap.admin" &&
-				grant.permissions.includes("breinhap.memberships.manage"),
+			fresh: isFresh(value.saved),
+			admin: allowed && membership.role === "breinhap.admin",
 		};
 		req.managementSession.canRequest = !allowed && !studentOnly;
 		// breinhap#132: administrators see how many role requests wait, in the navigation of every page
@@ -261,7 +130,6 @@ export function createIdentity({
 		if (allowed) await store.indexMember(value.saved.sub, value.saved.email ? { email: value.saved.email } : {});
 		return {
 			...value,
-			grant,
 			membership,
 			allowed,
 			studentOnly,
@@ -276,45 +144,27 @@ export function createIdentity({
 	}
 	async function handle(req, url) {
 		const path = url.pathname;
-		if (headless) {
-			if ((path === "/login" || path === "/register") && req.method === "POST")
-				return startEmail(req, url, path === "/register");
-			if (path === "/login/code") return enterCode(req, url);
-			if (path === "/login/opnieuw") return resend(req, url);
+		if (path.startsWith("/api/")) {
+			if (!BROWSER_ROUTES.test(path)) return message(404, tr("Niet gevonden"));
+			if (!(await store.budget("auth-api", 120, 60, requesterOf(req)))) return message(429, tr("Probeer later opnieuw."));
+			const requester = requesterOf(req);
+			return accounts.handle(req, url, isIP(requester) ? requester : undefined);
 		}
-		if (
-			![
-				"/auth/start",
-				"/auth/callback",
-				"/auth/backchannel-logout",
-				"/auth/session",
-				"/auth/invite-link",
-				"/afmelden",
-			].includes(path)
-		)
-			return null;
-		if (path === "/auth/backchannel-logout") {
-			if (req.method !== "POST")
-				return {
-					...message(405, tr("Method not allowed")),
-					headers: { Allow: "POST" },
-				};
-			if (!(await store.budget("logout-invalid", 120, 60, requesterOf(req))))
-				return message(429, tr("Probeer later opnieuw."));
-			let claims;
-			try {
-				const form = await readForm(req, 16384);
-				if (form.getAll("logout_token").length !== 1)
-					return message(400, tr("Invalid logout token"));
-				claims = await provider.validateLogout(form.get("logout_token"));
-			} catch {
-				return message(400, tr("Invalid logout token"));
-			}
-			if (!(await store.budget("logout", 120, 60, claims.sid ?? claims.sub)))
-				return message(429, tr("Probeer later opnieuw."));
-			await store.logout(claims);
-			return message(200, "ok");
+		if ((path === "/login" || path === "/register") && req.method === "POST")
+			return startEmail(req, url, path === "/register");
+		if (path === "/login/code") return enterCode(req, url);
+		if (path === "/login/opnieuw") return resend(req, url);
+		// links from before Breinhap had its own accounts (the ASafariM launcher, bookmarks)
+		if (path === "/auth/start") {
+			if (req.method !== "GET") return { ...message(405, tr("Method not allowed")), headers: { Allow: "GET" } };
+			const to = new URLSearchParams();
+			if (url.searchParams.get("fresh") === "1") to.set("opnieuw", "1");
+			const next = safeNext(url.searchParams.get("next"));
+			if (next !== "/") to.set("next", next);
+			if (url.searchParams.has("lang")) to.set("lang", localeOf(req, url));
+			return redirect(`/login${to.size ? `?${to}` : ""}`);
 		}
+		if (!["/auth/session", "/auth/invite-link", "/afmelden"].includes(path)) return null;
 		if (path === "/auth/invite-link") {
 			if (req.method !== "POST" || req.headers.origin !== ORIGIN)
 				return message(403, tr("Aanvraag geweigerd."));
@@ -355,129 +205,14 @@ export function createIdentity({
 		}
 		if (path === "/afmelden") {
 			if (req.method !== "POST") return { ...message(405, tr("Method not allowed")), headers: { Allow: "POST" } };
-			// Local logout does not depend on the provider or permission service being reachable.
-			const id = readCookie(req, SESSION);
-			const saved = id ? await store.getSession(id, false) : null;
-			if (req.method !== "POST" || req.headers.origin !== ORIGIN)
+			if (req.headers.origin !== ORIGIN) return message(403, tr("Afmelden geweigerd."));
+			const session = await accounts.session(req, false);
+			const cleared = [cookie(FLOW, "", 0), cookie(INVITE, "", 0)];
+			if (session && !csrfValid(req, await readForm(req), { csrf: store.tag("management-csrf", session.token) }))
 				return message(403, tr("Afmelden geweigerd."));
-			if (!saved)
-				return redirect("/login?logged-out=1", [
-					cookie(SESSION, "", 0),
-					cookie(FLOW, "", 0),
-					cookie(INVITE, "", 0),
-				]);
-			if (!csrfValid(req, await readForm(req), saved))
-				return message(403, tr("Afmelden geweigerd."));
-			await store.destroySession(id);
-			let location = "/login?logged-out=1";
-			// a headless session has nothing to end at ASafariM; an OIDC one ends its provider session too
-			if (saved.method !== "headless")
-				try {
-					location = provider.logoutUrl();
-				} catch {
-					/* Local session has already ended. */
-				}
-			return redirect(location, [
-				cookie(SESSION, "", 0),
-				cookie(FLOW, "", 0),
-				cookie(INVITE, "", 0),
-			]);
+			return redirect("/login?logged-out=1", [...(await accounts.signOut(req)), ...cleared]);
 		}
-		if (req.method !== "GET")
-			return {
-				...message(405, tr("Method not allowed")),
-				headers: { Allow: "GET" },
-			};
-		if (path === "/auth/start") {
-			// Caddy overwrites this header with its transport peer, only for rate limiting.
-			const forwarded = req.headers["x-breinhap-client-address"];
-			const requester =
-				typeof forwarded === "string" && isIP(forwarded)
-					? forwarded
-					: (req.socket?.remoteAddress ?? "direct");
-			if (
-				!(await store.budget("start", 30, 60, requester)) ||
-				!(await store.budget("start-global", 3000))
-			)
-				return message(429, tr("Te veel aanmeldpogingen. Probeer later opnieuw."));
-			const flow = random();
-			const invite = readCookie(req, INVITE);
-			const fresh = url.searchParams.get("fresh") === "1" || Boolean(invite);
-			const state = {
-				state: random(),
-				nonce: random(),
-				verifier: oidc.randomPKCECodeVerifier(),
-				fresh,
-				invite,
-				// Alleen een vaste webbestemming; nooit een retour-URL uit de browser overnemen.
-				webLocale: url.searchParams.getAll("web").length === 1 && url.searchParams.get("web") === "1" ? localeOf(req, url) : null,
-				// an allowlisted local path to return to (safeNext), never a URL from elsewhere
-				next: url.searchParams.getAll("next").length === 1 ? safeNext(url.searchParams.get("next")) : null,
-				expires: now() + 600_000,
-			};
-			const location = await provider.authorizationUrl(state);
-			if (!(await store.putFlow(flow, state))) return message(503, tr("Aanmelden is tijdelijk niet beschikbaar."));
-			return redirect(location, [cookie(FLOW, flow, 600)]);
-		}
-		const token = readCookie(req, FLOW);
-		const flow = token ? await store.takeFlow(token) : null;
-		if (
-			!flow ||
-			flow.expires <= now() ||
-			url.searchParams.getAll("state").length !== 1 ||
-			url.searchParams.get("state") !== flow.state
-		)
-			return {
-				...message(400, tr("Aanmelden mislukt. Probeer opnieuw.")),
-				headers: { "Set-Cookie": cookie(FLOW, "", 0) },
-			};
-		let identity;
-		try {
-			identity = await provider.exchange(url, flow);
-		} catch {
-			return {
-				...message(400, tr("Aanmelden mislukt. Probeer opnieuw.")),
-				headers: { "Set-Cookie": cookie(FLOW, "", 0) },
-			};
-		}
-		const time = now();
-		if (
-			typeof identity.sub !== "string" ||
-			!identity.sub ||
-			identity.sub.length > 400 ||
-			typeof identity.sid !== "string" ||
-			!identity.sid ||
-			identity.sid.length > 400 ||
-			typeof identity.accessToken !== "string" ||
-			!Number.isFinite(identity.expiresIn) ||
-			identity.expiresIn <= 0 ||
-			!Number.isFinite(identity.authTime) ||
-			identity.authTime > time / 1000 + 5 ||
-			time - identity.authTime * 1000 >= ABSOLUTE_MS ||
-			!Number.isFinite(identity.issuedAt) ||
-			identity.issuedAt > time / 1000 + 5
-		)
-			return message(400, tr("Ongeldige aanmelding. Probeer opnieuw."));
-		if (flow.fresh && !isFresh(identity, time))
-			return message(400, tr("Nieuwe identiteitsbevestiging ontbreekt."));
-		const previous = readCookie(req, SESSION);
-		if (previous) await store.destroySession(previous);
-		const id = random();
-		const saved = {
-			...identity,
-			csrf: random(),
-			expires: identity.authTime * 1000 + ABSOLUTE_MS,
-			tokenExpires: time + identity.expiresIn * 1000,
-		};
-		if (!(await store.saveSession(id, saved)))
-			return message(400, tr("Deze aanmelding is beëindigd. Probeer opnieuw."));
-		const webLocale = LANGUAGES.includes(flow.webLocale) ? flow.webLocale : null;
-		const destination = flow.invite ? "/uitnodiging/bevestigen" : webLocale ? `${SITE_ORIGIN}/${webLocale === "nl" ? "" : `${webLocale}/`}` : flow.next ? safeNext(flow.next) : "/";
-		return redirect(destination, [
-			cookie(SESSION, id, Math.floor((saved.expires - time) / 1000)),
-			...(webLocale ? [langCookie(webLocale, new URL(ORIGIN).host)] : []),
-			cookie(FLOW, "", 0),
-		]);
+		return null;
 	}
 	async function administrator(req) {
 		const value = await current(req);
@@ -490,7 +225,7 @@ export function createIdentity({
 	async function privileged(req, next = req.url) {
 		const check = await administrator(req);
 		if (check.response) return check;
-		if (!isFresh(check.value.saved, now())) return { response: stepUp(next) };
+		if (!isFresh(check.value.saved)) return { response: stepUp(next) };
 		return check;
 	}
 	// Signed in but no access yet: show, or file, a request for one self-service role.
@@ -549,8 +284,8 @@ export function createIdentity({
 	}
 	async function acceptInvitation(req) {
 		const value = await current(req);
-		if (!value) return redirect(headless ? stepUpLink("/uitnodiging/bevestigen") : "/auth/start?fresh=1");
-		if (!isFresh(value.saved, now())) return stepUp("/uitnodiging/bevestigen");
+		if (!value) return redirect(stepUpLink("/uitnodiging/bevestigen"));
+		if (!isFresh(value.saved)) return stepUp("/uitnodiging/bevestigen");
 		const token = readCookie(req, INVITE);
 		const invitation = token ? await store.invitation(token) : null;
 		if (!invitation?.data || invitation.data.subject !== value.saved.sub)
@@ -559,23 +294,9 @@ export function createIdentity({
 				tr("Deze uitnodiging is niet voor dit account of is verlopen."),
 			);
 		const data = invitation.data;
-		if (
-			!value.grant.roleKeys.includes(data.role) ||
-			value.grant.access !== "management"
-		)
-			return message(403, tr("De vereiste ASafariM-toegang ontbreekt."));
+		if (value.studentOnly) return message(403, tr("Een leerlingaccount kan geen beheertoegang krijgen."));
 		const inviter = await store.membership(data.inviter);
-		const inviterGrants = managementAccess(
-			await grants(data.inviter),
-			data.inviter,
-		);
-		if (
-			!inviter?.active ||
-			inviter.role !== "breinhap.admin" ||
-			inviter.version !== data.inviterVersion ||
-			inviterGrants.access !== "management" ||
-			!inviterGrants.permissions.includes("breinhap.memberships.manage")
-		)
+		if (!inviter?.active || inviter.role !== "breinhap.admin" || inviter.version !== data.inviterVersion || !(await accounts.isActive(data.inviter)))
 			return message(403, tr("Deze uitnodiging is ingetrokken."));
 		if (req.method === "GET")
 			return {
@@ -590,7 +311,7 @@ export function createIdentity({
 		await store.indexMember(value.saved.sub, value.saved.email ? { email: value.saved.email } : {});
 		return redirect("/", [cookie(INVITE, "", 0)]);
 	}
-	// ── breinhap#signup: Breinhap's own e-mail-code sign-in (identity sends the code) ───────────────────
+	// ── breinhap#signup: Breinhap's own e-mail-code sign-in (accounts.mjs sends the code) ───────────────────
 
 	/** POST /login or /register: send a code, then ask for it. */
 	async function startEmail(req, url, register) {
@@ -605,12 +326,12 @@ export function createIdentity({
 		const requester = requesterOf(req);
 		if (!(await store.budget("start", 30, 60, requester)) || !(await store.budget("start-global", 3000)) || !(await store.budget("start-email", 5, 900, email)))
 			return page(429, "rate_limited");
-		const sent = await headless.startEmail({ email, locale: lang, intent: register ? "register" : "signin", ...(isIP(requester) ? { clientIp: requester } : {}) });
+		const sent = await accounts.startEmail(req, { email, locale: lang, register, clientIp: isIP(requester) ? requester : undefined });
 		if (!sent.ok) return page(sent.error === "invalid_email" ? 400 : sent.error === "send_failed" || sent.error === "unavailable" ? 503 : 429, sent.error);
 		const flow = random();
-		if (!(await store.putFlow(flow, { kind: "email", email, challenge: sent.challenge, register, stepUp, next, csrf: random(), expires: now() + 600_000 }))) return page(503, "unavailable");
+		if (!(await store.putFlow(flow, { kind: "email", email, register, stepUp, next, csrf: random(), expires: now() + 600_000 }))) return page(503, "unavailable");
 		await audit("login.code_sent", "anonymous");
-		return redirect("/login/code", [cookie(FLOW, flow, 600)]);
+		return redirect("/login/code", [cookie(FLOW, flow, 600), ...sent.cookies]);
 	}
 
 	async function readEmailFlow(req) {
@@ -639,50 +360,19 @@ export function createIdentity({
 		if (!(await store.budget("verify-ip", 30, 600, requester))) return page(429, "rate_limited");
 		const code = (form.getAll("code").length === 1 ? form.get("code") : "").replace(/\s/g, "");
 		if (!/^\d{6}$/.test(code)) return page(400, "invalid_code");
-		const result = await headless.verifyEmail({ challenge: flow.challenge, email: flow.email, code, ...(isIP(requester) ? { clientIp: requester } : {}) });
+		const result = await accounts.verifyEmail(req, { code, clientIp: isIP(requester) ? requester : undefined });
 		if (!result.ok) {
-			if (result.error === "not_connected" || result.error === "revoked") {
+			if (result.error === "revoked") {
 				await store.takeFlow(token);
 				return html(403, emailPage(lang, { register: flow.register, email: flow.email, errorCode: result.error, version }), { "Set-Cookie": cookie(FLOW, "", 0) });
 			}
 			return page(result.error === "rate_limited" ? 429 : result.error === "unavailable" ? 503 : 400, result.error);
 		}
-		// Only the request that consumes the single-use flow may establish or refresh a session.
-		if (!(await store.takeFlow(token))) return html(400, emailPage(lang, { errorCode: "flow", version }), { "Set-Cookie": cookie(FLOW, "", 0) });
-		if (!validSubject(result.sub) || typeof result.email !== "string" ||
-			!result.email || result.email.length > 254 || !EMAIL.test(result.email))
-			return { ...message(400, tr("Ongeldige aanmelding. Probeer opnieuw.")), headers: { "Set-Cookie": cookie(FLOW, "", 0) } };
-		const previous = readCookie(req, SESSION);
-		const existing = flow.stepUp && previous ? await store.getSession(previous, false) : null;
-		const time = now();
+		// the code is used up and the session exists: the form's own entry goes with it
+		await store.takeFlow(token);
+		await audit("login.code", result.sub);
 		const destination = flow.next ? safeNext(flow.next) : readCookie(req, INVITE) ? "/uitnodiging/bevestigen" : "/";
-		if (existing?.sub === result.sub) {
-			if (!(await store.updateSession(previous, { ...existing, authTime: Math.floor(time / 1000) })))
-				return { ...message(400, tr("Deze aanmelding is beëindigd. Probeer opnieuw.")), headers: { "Set-Cookie": cookie(FLOW, "", 0) } };
-			return redirect(destination, [cookie(FLOW, "", 0), langCookie(lang, req.headers.host)]);
-		}
-		if (previous) await store.destroySession(previous);
-		const id = random();
-		const saved = {
-			method: "headless",
-			sub: result.sub,
-			sid: random(),
-			email: result.email,
-			authTime: Math.floor(time / 1000),
-			issuedAt: Math.floor(time / 1000),
-			accessToken: "headless",
-			csrf: random(),
-			expires: time + ABSOLUTE_MS,
-			tokenExpires: time + ABSOLUTE_MS,
-		};
-		statusCache.set(result.sub, { active: true, email: result.email, at: time });
-		if (!(await store.saveSession(id, saved))) return message(400, tr("Deze aanmelding is beëindigd. Probeer opnieuw."));
-		await audit("login.headless", result.sub);
-		return redirect(destination, [
-			cookie(SESSION, id, Math.floor(ABSOLUTE_MS / 1000)),
-			cookie(FLOW, "", 0),
-			langCookie(lang, req.headers.host),
-		]);
+		return redirect(destination, [...result.cookies, cookie(FLOW, "", 0), langCookie(lang, req.headers.host)]);
 	}
 
 	/** POST: send a new code to the same address. */
@@ -699,18 +389,16 @@ export function createIdentity({
 			!(await store.budget("resend-email", 5, 3600, flow.email)) ||
 			!(await store.budget("resend-ip", 10, 3600, requester)))
 			return redirect("/login/code?fout=rate_limited");
-		const sent = await headless.startEmail({ email: flow.email, locale: lang, intent: flow.register ? "register" : "signin", ...(isIP(requester) ? { clientIp: requester } : {}) });
+		const sent = await accounts.startEmail(req, { email: flow.email, locale: lang, register: flow.register, clientIp: isIP(requester) ? requester : undefined });
 		if (!sent.ok) return redirect(`/login/code?fout=${encodeURIComponent(sent.error)}`);
-		await store.replaceFlow(token, { ...flow, challenge: sent.challenge });
-		return redirect("/login/code");
+		return redirect("/login/code", [cookie(FLOW, token, Math.max(1, Math.floor((flow.expires - now()) / 1000))), ...sent.cookies]);
 	}
 
-	// The signed-in adult as this request resolved them: their subject and CURRENT membership role, for
-	// the workspace directory (breinhap#25). An administrator role counts only with its ASafariM grant.
+	// The signed-in adult as this request resolved them: their account id and CURRENT membership role, for
+	// the workspace directory (breinhap#25).
 	async function principal(req) {
 		const value = await current(req);
 		if (!value?.allowed) return null;
-		if (value.membership.role === "breinhap.admin" && !value.admin) return null;
 		return { sub: value.saved.sub, role: value.membership.role, membershipVersion: String(value.membership.version ?? "") };
 	}
 	return {
@@ -723,118 +411,16 @@ export function createIdentity({
 		stepUpLink,
 		acceptInvitation,
 		roleRequest,
-		grants,
 		store,
 		requesterOf,
 		audit,
 		ready: () => store.ready(),
 		readInvitation: (req) => readCookie(req, INVITE),
-		headless: Boolean(headless),
-		// breinhap#135: the student sign-in on breinhap.com/p uses this same client and account check
-		headlessAuth: headless,
-		stillActive,
+		// breinhap#135: the student sign-in on breinhap.com/p, with codes from the same accounts
+		studentAuth: studentSignIn ? accounts.students : undefined,
+		isStudent,
+		stillActive: (sub) => accounts.isActive(sub),
 		now,
 		version,
-	};
-}
-
-export async function discoverProvider({ issuer, clientId, fetcher = fetch }) {
-	if (issuer !== "https://id.asafarim.site" || clientId !== "breinhap")
-		throw new Error("Unexpected identity configuration");
-	const config = await oidc.discovery(
-		new URL(issuer),
-		clientId,
-		{ id_token_signed_response_alg: "ES256" },
-		oidc.None(),
-		{ timeout: 5, [oidc.customFetch]: fetcher },
-	);
-	oidc.enableNonRepudiationChecks(config);
-	const keys = createRemoteJWKSet(new URL(config.serverMetadata().jwks_uri), {
-		[customFetch]: fetcher,
-		timeoutDuration: 5000,
-	});
-	const convert = (tokens) => {
-		const claims = tokens.claims();
-		return {
-			sub: claims?.sub,
-			...(claims?.email_verified === true && typeof claims.email === "string" && claims.email.length <= 254 && EMAIL.test(claims.email) ? { email: claims.email } : {}),
-			sid: claims?.sid,
-			authTime: claims?.auth_time,
-			issuedAt: claims?.iat,
-			accessToken: tokens.access_token,
-			refreshToken: tokens.refresh_token,
-			expiresIn: tokens.expires_in,
-		};
-	};
-	return {
-		authorizationUrl: async ({ state, nonce, verifier, fresh }) =>
-			oidc.buildAuthorizationUrl(config, {
-				redirect_uri: `${ORIGIN}/auth/callback`,
-				scope: "openid email offline_access",
-				prompt: fresh ? "login consent" : "consent",
-				max_age: fresh ? "300" : "43200",
-				state,
-				nonce,
-				code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
-				code_challenge_method: "S256",
-			}).href,
-		exchange: async (url, flow) =>
-			convert(
-				await oidc.authorizationCodeGrant(config, url, {
-					pkceCodeVerifier: flow.verifier,
-					expectedState: flow.state,
-					expectedNonce: flow.nonce,
-					idTokenExpected: true,
-					maxAge: flow.fresh ? 300 : 43200,
-				}),
-			),
-		refresh: async (token, subject) => {
-			const result = await oidc.refreshTokenGrant(config, token);
-			if (result.claims() && result.claims().sub !== subject)
-				throw new Error("Refresh subject mismatch");
-			return {
-				accessToken: result.access_token,
-				refreshToken: result.refresh_token,
-				expiresIn: result.expires_in,
-			};
-		},
-		userInfo: (token, subject) => oidc.fetchUserInfo(config, token, subject),
-		validateLogout: async (token) => {
-			const { payload } = await jwtVerify(token, keys, {
-				issuer,
-				audience: clientId,
-				algorithms: ["ES256"],
-				maxTokenAge: "2m",
-				clockTolerance: 5,
-				requiredClaims: ["iat", "jti", "events"],
-			});
-			const event =
-				payload.events?.["http://schemas.openid.net/event/backchannel-logout"];
-			if (
-				!event ||
-				typeof event !== "object" ||
-				Array.isArray(event) ||
-				"nonce" in payload ||
-				typeof payload.jti !== "string" ||
-				!payload.jti ||
-				payload.jti.length > 400 ||
-				(!payload.sid && !payload.sub) ||
-				(payload.sid !== undefined &&
-					(typeof payload.sid !== "string" ||
-						!payload.sid ||
-						payload.sid.length > 400)) ||
-				(payload.sub !== undefined &&
-					(typeof payload.sub !== "string" ||
-						!payload.sub ||
-						payload.sub.length > 400))
-			)
-				throw new Error("Invalid logout claims");
-			return payload;
-		},
-		logoutUrl: () =>
-			oidc.buildEndSessionUrl(config, {
-				client_id: clientId,
-				post_logout_redirect_uri: `${ORIGIN}/login`,
-			}).href,
 	};
 }

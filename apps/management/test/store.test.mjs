@@ -80,60 +80,6 @@ test("idle expiry is enforced by Redis and session creation never overwrites", a
 	assert.equal(await store.getSession("session"), null);
 });
 
-test("logout targets the right sid/sub and blocks replay and delayed callback resurrection", async () => {
-	const time = Date.now();
-	const store = await makeStore();
-	const iat = Math.floor(time / 1000);
-	await store.saveSession("a", session(time));
-	await store.saveSession("b", session(time, { sid: "browser-b" }));
-	assert.equal(
-		await store.logout({
-			jti: "event-one",
-			sid: "browser-a",
-			sub: "person",
-			iat,
-		}),
-		true,
-	);
-	assert.equal(
-		await store.logout({
-			jti: "event-one",
-			sid: "browser-a",
-			sub: "person",
-			iat,
-		}),
-		false,
-	);
-	assert.equal(await store.getSession("a"), null);
-	assert.ok(await store.getSession("b"));
-	assert.equal(await store.saveSession("late", session(time)), false);
-	await store.logout({ jti: "event-two", sub: "person", iat });
-	assert.equal(await store.getSession("b"), null);
-	assert.equal(
-		await store.saveSession(
-			"new",
-			session(time, { issuedAt: iat + 1, sid: "new-browser" }),
-		),
-		true,
-	);
-});
-
-test("refresh lock is owner-bound and an in-flight refresh cannot restore a logged-out session", async () => {
-	const store = await makeStore();
-	const value = session(Date.now());
-	await store.saveSession("session", value);
-	const lock = await store.acquireRefresh("session");
-	assert.ok(lock);
-	assert.equal(await store.acquireRefresh("session"), null);
-	await store.releaseRefresh("session", "forged");
-	assert.equal(await store.acquireRefresh("session"), null);
-	assert.equal(await store.saveSession("session", value, "forged"), false);
-	await store.destroySession("session");
-	assert.equal(await store.saveSession("session", value, lock), false);
-	await store.releaseRefresh("session", lock);
-	assert.ok(await store.acquireRefresh("session"));
-});
-
 test("invitation acceptance is one-use and bound to inviter version and workspace", async () => {
 	const store = await makeStore();
 	const inviter = await member(store, "admin", "breinhap.admin");
@@ -246,7 +192,6 @@ test("the deployed Redis ACL supports the store while denying other namespaces a
 		await restricted.revokeMember("indexed");
 		assert.deepEqual(await restricted.members(), []);
 		assert.ok(await restricted.getSession("session"));
-		assert.ok(await restricted.updateSession("session", await restricted.getSession("session", false)));
 		await restricted.audit("management.denied", "actor");
 		assert.equal(await restricted.budget("start"), true);
 		await restricted.bootstrap("admin");
@@ -272,14 +217,6 @@ test("the deployed Redis ACL supports the store while denying other namespaces a
 			(await restricted.membership("recipient")).role,
 			"breinhap.parent",
 		);
-		const lock = await restricted.acquireRefresh("session");
-		assert.ok(await restricted.renewRefresh("session", lock));
-		await restricted.releaseRefresh("session", lock);
-		await restricted.logout({
-			sid: "browser",
-			iat: Math.floor(Date.now() / 1000),
-			jti: "acl-logout",
-		});
 		assert.equal(
 			await restricted.requestRole("newcomer", "breinhap.tutor"),
 			"created",
@@ -325,30 +262,8 @@ test("a quiet Redis connection stays up: the idle timeout no longer drops it, so
 	await kept.store.client.close();
 });
 
-
-test("step-up atomically updates existing sessions with their TTL and rejects expiry and sid/sub revocation", async () => {
-	let time = Date.now();
-	const store = await makeStore(() => time);
-	const value = session(time);
+test("a flow is stored once and never overwritten", async () => {
+	const store = await makeStore();
 	assert.equal(await store.putFlow("collision", {}), true);
 	assert.equal(await store.putFlow("collision", {}), false);
-	assert.equal(await store.updateSession("missing", value), false);
-	for (const kind of ["sid", "sub"]) {
-		const value = session(time, { sid: `browser-${kind}`, sub: `person-${kind}` });
-		const id = `session-${kind}`;
-		await store.saveSession(id, value);
-		const key = store.keyFor("session", id);
-		await store.client.pExpire(key, 120_000);
-		const ttl = await store.client.pTTL(key);
-		const updated = { ...value, authTime: value.authTime + 301 };
-		assert.equal(await store.updateSession(id, updated), true);
-		assert.ok((await store.client.pTTL(key)) <= ttl);
-		assert.ok((await store.client.pTTL(key)) > ttl - 1000);
-		assert.deepEqual(await store.getSession(id, false), updated);
-		await store.logout({ [kind]: value[kind], jti: `revoked-${kind}`, iat: value.issuedAt });
-		assert.equal(await store.updateSession(id, updated), false);
-	}
-	await store.saveSession("expired", { ...value, sub: "other", sid: "other" });
-	time += ABSOLUTE_MS + 1;
-	assert.equal(await store.updateSession("expired", { ...value, sub: "other", sid: "other" }), false);
 });

@@ -16,6 +16,7 @@ import { Directory } from "../src/directory.mjs";
 import { createIdentity, ORIGIN } from "../src/identity.mjs";
 import { PublishingStore } from "../src/publishing.mjs";
 import { createManagementServer } from "../src/server.mjs";
+import { fakeAccounts } from "./fake-accounts.mjs";
 import { makeStore, member } from "./helpers.mjs";
 
 // ── over HTTP ───────────────────────────────────────────────────────────────────────────────────
@@ -55,7 +56,6 @@ export const internal = (cookie) =>
 	Object.assign(Readable.from([""]), { method: "GET", headers: { cookie, origin: ORIGIN } });
 
 export async function stack({ withDirectory = true, uploadsOf, extractionsOf, locale = "" } = {}) {
-	let next = "teacher";
 	const time = Date.now();
 	const store = await makeStore(() => time);
 	const rows = new Map([
@@ -64,40 +64,13 @@ export async function stack({ withDirectory = true, uploadsOf, extractionsOf, lo
 		["tutor", "breinhap.tutor"],
 		["parent", "breinhap.parent"],
 	]);
-	const grants = async (sub) => ({
-		appId: "breinhap",
-		subject: sub,
-		state: "active",
-		roles: [rows.get(sub) ?? "breinhap.student"],
-		permissions: rows.has(sub)
-			? ["breinhap.management.access", ...(sub === "admin" ? ["breinhap.memberships.manage"] : [])]
-			: ["breinhap.student.access"],
-	});
-	const provider = {
-		authorizationUrl: async (flow) => `https://id.asafarim.site/auth?state=${flow.state}`,
-		exchange: async () => ({
-			sub: next,
-			sid: `sid-${next}-${randomBytes(4).toString("hex")}`,
-			issuedAt: Math.floor(time / 1000),
-			authTime: Math.floor(time / 1000),
-			accessToken: "access",
-			refreshToken: "refresh",
-			expiresIn: 3600,
-		}),
-		userInfo: async (_token, sub) => ({ sub }),
-		refresh: async () => ({ accessToken: "a", refreshToken: "r", expiresIn: 3600 }),
-		logoutUrl: () => `${ORIGIN}/login`,
-	};
+
 	for (const [sub, role] of rows) await member(store, sub, role);
-	const identity = createIdentity({ provider, store, grants, now: () => time });
+	const accounts = fakeAccounts({ now: () => time });
+	const identity = createIdentity({ accounts, store, now: () => time });
 	const directory = withDirectory ? await new Directory({ pool, workspace: store.workspace }).ready() : undefined;
 	async function login(sub) {
-		next = sub;
-		const started = await identity.handle(internal(""), new URL(`${ORIGIN}/auth/start`));
-		const flow = started.headers["Set-Cookie"][0].split(";")[0];
-		const state = new URL(started.headers.Location).searchParams.get("state");
-		const done = await identity.handle(internal(flow), new URL(`${ORIGIN}/auth/callback?state=${state}&code=valid`));
-		const cookie = done.headers["Set-Cookie"][0].split(";")[0];
+		const cookie = accounts.login(sub);
 		const probe = internal(cookie);
 		await identity.current(probe);
 		return { cookie, csrf: probe.managementSession.csrf };

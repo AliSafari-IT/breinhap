@@ -1,46 +1,18 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { test } from "node:test";
 import { chromium } from "playwright";
 import { createIdentity, ORIGIN } from "../src/identity.mjs";
 import { createManagementServer } from "../src/server.mjs";
+import { fakeAccounts, SESSION_COOKIE } from "./fake-accounts.mjs";
 import { makeStore, member } from "./helpers.mjs";
 
 test("a real browser can submit the rendered logout form with a valid Origin and CSRF token", async () => {
 	const store = await makeStore();
-	const id = randomBytes(32).toString("base64url");
-	const now = Date.now();
+	const accounts = fakeAccounts();
+	const id = accounts.login("browser-admin").split("=")[1];
 	await member(store, "browser-admin", "breinhap.admin");
-	assert.ok(
-		await store.saveSession(id, {
-			sub: "browser-admin",
-			sid: "browser-session",
-			csrf: randomBytes(32).toString("base64url"),
-			issuedAt: Math.floor(now / 1000),
-			authTime: Math.floor(now / 1000),
-			expires: now + 3600000,
-			accessToken: "browser-test",
-			tokenExpires: now + 3600000,
-		}),
-	);
-	const identity = createIdentity({
-		store,
-		provider: {
-			userInfo: async () => ({ sub: "browser-admin" }),
-			logoutUrl: () => `${ORIGIN}/login?logged-out=1`,
-		},
-		grants: async () => ({
-			appId: "breinhap",
-			subject: "browser-admin",
-			state: "active",
-			roles: ["breinhap.admin"],
-			permissions: [
-				"breinhap.management.access",
-				"breinhap.memberships.manage",
-			],
-		}),
-	});
+	const identity = createIdentity({ store, accounts });
 	const server = createManagementServer({ identity });
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	let browser;
@@ -51,7 +23,7 @@ test("a real browser can submit the rendered logout form with a valid Origin and
 		context = await browser.newContext();
 		await context.addCookies([
 			{
-				name: "__Host-breinhap-session",
+				name: SESSION_COOKIE,
 				value: id,
 				url: ORIGIN,
 				secure: true,
@@ -191,10 +163,10 @@ test("a real browser can submit the rendered logout form with a valid Origin and
 		await page.getByRole("button", { name: "Afmelden", exact: true }).click();
 		await loggedOut;
 		assert.deepEqual(submitted, [{ path: "/afmelden", origin: ORIGIN }]);
-		assert.equal(await store.getSession(id), null);
+		assert.equal(accounts.sessions.has(id), false);
 		assert.ok(
 			!(await context.cookies(ORIGIN)).some(
-				(cookie) => cookie.name === "__Host-breinhap-session",
+				(cookie) => cookie.name === SESSION_COOKIE,
 			),
 		);
 	} finally {
@@ -208,7 +180,7 @@ test("a real browser can submit the rendered logout form with a valid Origin and
 });
 
 // Real HTTPS and host resolution keep redirects, Secure __Host- cookies, Origin and CORS browser-native.
-test("browser: adult registration, approval, logout and central SSO web launch", async () => {
+test("browser: adult registration, approval, step-up, logout and the website navbar", async () => {
 	const { execFileSync } = await import("node:child_process");
 	const { mkdtemp, readFile, rm } = await import("node:fs/promises");
 	const { tmpdir } = await import("node:os");
@@ -221,36 +193,14 @@ test("browser: adult registration, approval, logout and central SSO web launch",
 	try {
 		execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=management.breinhap.com", "-keyout", join(temporary, "key.pem"), "-out", join(temporary, "cert.pem")], { stdio: "ignore" });
 		let time = Date.now();
-		let centralVisits = 0;
 		const store = await makeStore(() => time);
 		await member(store, "admin", "breinhap.admin");
-		const identity = createIdentity({
-			store, now: () => time,
-			// Test provider: real cross-domain HTTPS redirects/cookies, simulated authorization and token exchange.
-			provider: {
-				authorizationUrl: async (flow) => `https://id.asafarim.site/authorize?state=${flow.state}`,
-				exchange: async () => ({ sub: "sso-adult", sid: "sso-browser", email: "central@example.test", issuedAt: Math.floor(time / 1000), authTime: Math.floor(time / 1000), accessToken: "sso-test-token", expiresIn: 3600 }),
-				userInfo: async () => ({ sub: "sso-adult" }),
-			},
-			headless: {
-				startEmail: async ({ email }) => ({ ok: true, challenge: email }),
-				verifyEmail: async ({ email, code }) => code === "123456" ? { ok: true, sub: email === "admin@example.test" ? "admin" : "adult", email } : { ok: false, error: "wrong_code" },
-				principal: async () => ({ active: true }),
-			},
-			grants: async (subject) => ({ appId: "breinhap", subject, state: subject === "admin" ? "active" : "inactive", roles: subject === "admin" ? ["breinhap.admin"] : [], permissions: subject === "admin" ? ["breinhap.management.access", "breinhap.memberships.manage"] : [] }),
-		});
+		const accounts = fakeAccounts({ now: () => time, accounts: new Map([["admin@example.test", "admin"]]) });
+		const identity = createIdentity({ store, accounts, now: () => time });
+;
 		const handler = createHandler({ identity });
 		const navbarScript = await readFile(new URL("../../web/src/account.js", import.meta.url));
 		server = createServer({ key: await readFile(join(temporary, "key.pem")), cert: await readFile(join(temporary, "cert.pem")) }, (req, res) => {
-			if (req.headers.host === "id.asafarim.site") {
-				centralVisits++;
-				if (req.headers.cookie !== "__Host-central-test=existing-session") {
-					res.writeHead(401); res.end("Central session missing"); return;
-				}
-				const state = new URL(req.url, "https://id.asafarim.site").searchParams.get("state");
-				res.writeHead(303, { Location: `${ORIGIN}/auth/callback?state=${encodeURIComponent(state)}&code=sso-test-code` });
-				res.end(); return;
-			}
 			if (req.headers.host === "breinhap.com") {
 				res.writeHead(200, { "Content-Type": req.url === "/account.js" ? "text/javascript" : "text/html", "Cache-Control": "no-store" });
 				res.end(req.url === "/account.js" ? navbarScript : '<!doctype html><html lang="nl"><title>Navbar test</title><script src="/account.js"></script><div class="nav-actions"><a data-account="login" href="https://management.breinhap.com/login">Aanmelden</a><a data-account="register" href="https://management.breinhap.com/register">Registreren</a><details data-account="menu" hidden><summary><span data-account="initials" aria-hidden="true"></span><span>Account</span></summary><a href="https://management.breinhap.com/" data-account="manage" hidden>Breinhap beheer</a><a href="https://management.breinhap.com/" data-account="profile" hidden>Mijn account</a></details></div></html>');
@@ -260,21 +210,21 @@ test("browser: adult registration, approval, logout and central SSO web launch",
 		});
 		await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 		const endpoint = `127.0.0.1:${server.address().port}`;
-		browser = await chromium.launch({ headless: true, args: ["--no-proxy-server", `--host-resolver-rules=MAP management.breinhap.com:443 ${endpoint}, MAP breinhap.com:443 ${endpoint}, MAP id.asafarim.site:443 ${endpoint}`] });
+		browser = await chromium.launch({ headless: true, args: ["--no-proxy-server", `--host-resolver-rules=MAP management.breinhap.com:443 ${endpoint}, MAP breinhap.com:443 ${endpoint}`] });
 		const adultContext = await browser.newContext({ ignoreHTTPSErrors: true });
 		const adminContext = await browser.newContext({ ignoreHTTPSErrors: true });
 		const adult = await adultContext.newPage();
 		const admin = await adminContext.newPage();
-		const code = async (page) => {
+		const code = async (page, email) => {
 			await page.waitForURL(`${ORIGIN}/login/code`);
-			await page.getByLabel("Code", { exact: true }).fill("123456");
+			await page.getByLabel("Code", { exact: true }).fill(accounts.codeFor(email));
 			await page.getByRole("button", { name: "Bevestigen", exact: true }).click();
 		};
 		const login = async (page, email, path = "/login") => {
 			await page.goto(`${ORIGIN}${path}`);
 			await page.getByLabel("E-mailadres", { exact: true }).fill(email);
 			await page.getByRole("button", { name: /Stuur me een code/ }).click();
-			await code(page);
+			await code(page, email);
 		};
 		await login(adult, "adult@example.test", "/register");
 		await adult.waitForURL(`${ORIGIN}/registreren`);
@@ -322,12 +272,12 @@ test("browser: adult registration, approval, logout and central SSO web launch",
 		await admin.getByRole("link", { name: "Opnieuw aanmelden", exact: true }).click();
 		assert.equal(await admin.getByLabel("E-mailadres", { exact: true }).inputValue(), "admin@example.test");
 		await admin.getByRole("button", { name: /Stuur me een code/ }).click();
-		await code(admin);
+		await code(admin, "admin@example.test");
 		await admin.waitForURL(`${ORIGIN}/beheer`);
 		if (process.env.AUTH_SCREENSHOT_PATH) await admin.screenshot({ path: process.env.AUTH_SCREENSHOT_PATH, fullPage: true });
 		await admin.getByRole("button", { name: "Goedkeuren", exact: true }).click();
 		await admin.getByText("Er zijn geen open aanvragen.", { exact: true }).waitFor();
-		assert.equal((await store.membership("adult")).active, true);
+		assert.equal((await store.membership("sub-1")).active, true);
 		assert.equal((await adult.goto(`${ORIGIN}/bibliotheek`)).status(), 200);
 		assert.equal(await adult.getByRole("navigation", { name: "Beheernavigatie" }).getByRole("link", { name: "Toegang beheren", exact: true }).count(), 0);
 		// approved: the same navbar now offers management, decided by management's grant check
@@ -348,28 +298,11 @@ test("browser: adult registration, approval, logout and central SSO web launch",
 		assert.equal(await site.locator('[data-account="menu"]').isVisible(), false);
 		assert.equal(await site.locator("html").getAttribute("data-account-state"), "signed-out");
 		await site.close();
-		assert.ok(!(await adultContext.cookies(ORIGIN)).some((c) => c.name === "__Host-breinhap-session"));
+		assert.ok(!(await adultContext.cookies(ORIGIN)).some((c) => c.name === SESSION_COOKIE));
 		await adult.goto("https://breinhap.com/");
 		await adult.waitForLoadState("networkidle");
 		assert.equal(await adult.locator('[data-account="login"]').textContent(), "Aanmelden");
 		assert.equal(await adult.locator('[data-account="register"]').isVisible(), true);
-
-		// This browser has only the central session, with no Breinhap cookie or membership.
-		const centralContext = await browser.newContext({ ignoreHTTPSErrors: true });
-		await centralContext.addCookies([{ name: "__Host-central-test", value: "existing-session", url: "https://id.asafarim.site", secure: true, httpOnly: true, sameSite: "Lax" }]);
-		const central = await centralContext.newPage();
-		await central.goto(`${ORIGIN}/auth/start?web=1&lang=en`);
-		await central.waitForURL("https://breinhap.com/en/");
-		await central.locator('[data-account="menu"]').waitFor();
-		assert.equal(await central.locator('[data-account="register"]').isVisible(), false);
-		assert.equal(centralVisits, 1, "the existing central session is reused without another email code");
-		assert.ok((await centralContext.cookies(ORIGIN)).some((c) => c.name === "__Host-breinhap-session" && c.httpOnly && c.secure));
-		assert.equal(await store.membership("sso-adult"), null);
-		await central.goto(`${ORIGIN}/bibliotheek`);
-		await central.waitForURL(`${ORIGIN}/registreren`);
-		await central.getByRole("heading", { name: "Finish your registration", exact: true }).waitFor();
-		assert.equal(await central.locator("#p-email").inputValue(), "central@example.test");
-		await centralContext.close();
 	} finally {
 		await browser?.close();
 		server?.closeAllConnections();

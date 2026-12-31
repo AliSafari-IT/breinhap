@@ -3,7 +3,7 @@ import { digest } from "./store.mjs";
 /**
  * Workspace, group and learner permissions (breinhap#25).
  *
- * A principal is the signed-in adult as the request resolved them just now: their ASafariM subject and
+ * A principal is the signed-in adult as the request resolved them just now: their account id and
  * their CURRENT active Breinhap membership role (read from the store on every request, never from the
  * client). Every read and write here is scoped to this directory's workspace and checked against:
  *

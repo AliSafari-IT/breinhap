@@ -1,5 +1,5 @@
 // breinhap#135 against a real Redis and a real Postgres, over the real HTTP server: a student signs in
-// on breinhap.com/p with the e-mail code ASafariM sends (app-sdk/headless, faked here like in the
+// on breinhap.com/p with an e-mail code from Breinhap's own accounts (faked here like in the
 // adults' suite), types the link code once and lands on /p/mijn. The student session is its own
 // cookie and its own store entries: it opens nothing on management, and a management session opens
 // nothing here. The second part drives a real Chromium without JavaScript at 320, 390 and 1280 px.
@@ -25,6 +25,7 @@ import { createManagementServer } from "../src/server.mjs";
 import { PublishingStore } from "../src/publishing.mjs";
 import { ProgressStore } from "../src/progress.mjs";
 import { STUDENT_ABSOLUTE_MS, STUDENT_IDLE_MS, STUDENT_SHARED_ABSOLUTE_MS, STUDENT_SHARED_IDLE_MS } from "../src/store.mjs";
+import { fakeAccounts } from "./fake-accounts.mjs";
 import { makeStore, member } from "./helpers.mjs";
 
 const PUBLIC = "https://breinhap.com";
@@ -61,55 +62,22 @@ after(async () => {
 	await admin?.end();
 });
 
-/** ASafariM's headless API as Breinhap sees it: a code per challenge, an account per address. */
-function fakeHeadless() {
+/** Breinhap's accounts, faked in memory, with the pilot's adults already known. */
+function fakePeople(now) {
 	const accounts = new Map([["admin@example.test", "admin"], ["juf@example.test", "teacher"]]);
-	const codes = new Map();
-	const revoked = new Set();
-	const sent = [];
-	return {
-		sent,
-		revoke: (sub) => revoked.add(sub),
-		subOf: (email) => accounts.get(email),
-		async startEmail({ email, locale, intent }) {
-			const challenge = `challenge-${sent.length}-${"x".repeat(12)}`;
-			codes.set(challenge, { email, code: String(100000 + sent.length) });
-			sent.push({ email, locale, intent });
-			return { ok: true, challenge, expiresIn: 300 };
-		},
-		async verifyEmail({ challenge, email, code }) {
-			const c = codes.get(challenge);
-			if (!c || c.email !== email) return { ok: false, error: "expired" };
-			if (c.code !== code) return { ok: false, error: "wrong_code" };
-			codes.delete(challenge);
-			if (!accounts.has(email)) accounts.set(email, `sub-${accounts.size}`);
-			const sub = accounts.get(email);
-			if (revoked.has(sub)) return { ok: false, error: "revoked" };
-			return { ok: true, sub, email, connected: false };
-		},
-		async principal(sub) {
-			return { active: !revoked.has(sub) };
-		},
-		codeFor: (email) => [...codes.values()].reverse().find((c) => c.email === email)?.code,
-	};
+	return Object.assign(fakeAccounts({ now, accounts }), { subOf: (email) => accounts.get(email) });
 }
 
 /** One workspace: identity on Redis, the directory on Postgres, the server on a local port. */
-async function world({ adultGrants = [], wrapProgress = (store) => store } = {}) {
+async function world({ wrapProgress = (store) => store } = {}) {
 	const clock = { time: Date.now() };
 	const now = () => clock.time;
 	const store = await makeStore(now);
 	await member(store, "admin", "breinhap.admin");
 	await member(store, "teacher", "breinhap.teacher");
-	const headless = fakeHeadless();
-	const grants = async (subject) => ({
-		appId: "breinhap",
-		subject,
-		state: subject === "admin" || adultGrants.includes(subject) ? "active" : "inactive",
-		roles: subject === "admin" ? ["breinhap.admin"] : adultGrants.includes(subject) ? ["breinhap.tutor"] : [],
-		permissions: subject === "admin" ? ["breinhap.management.access", "breinhap.memberships.manage"] : [],
-	});
-	const identity = createIdentity({ store, grants, headless, now, version: "9.9.9", provider: {} });
+	const people = fakePeople(now);
+
+	const identity = createIdentity({ store, accounts: people, studentSignIn: true, now, version: "9.9.9" });
 	const directory = await new Directory({ pool, workspace: store.workspace }).ready();
 	const learnerAccounts = new LearnerAccounts({
 		directory,
@@ -179,7 +147,7 @@ async function world({ adultGrants = [], wrapProgress = (store) => store } = {})
 		const published = await publishing.publish(publisher, draft.id, 1);
 		return { ...published, objectId: draft.id, publisher };
 	};
-	return { clock, store, headless, identity, directory, learnerAccounts, assignments, publishing, publication, progress, server, port: server.address().port, learner, linkCode };
+	return { clock, store, people, identity, directory, learnerAccounts, assignments, publishing, publication, progress, server, port: server.address().port, learner, linkCode };
 }
 
 /** A browser as the server sees it: a cookie jar, the public Host and Origin unless told otherwise. */
@@ -234,7 +202,7 @@ function browser(w, { lang } = {}) {
 		assert.equal(sent.status, 303, sent.body);
 		assert.equal(sent.location, "/p/aanmelden/code");
 		const page = await get("/p/aanmelden/code");
-		return post("/p/aanmelden/code", { csrf: csrf(page.body), code: w.headless.codeFor(email) });
+		return post("/p/aanmelden/code", { csrf: csrf(page.body), code: w.people.codeFor(email) });
 	}
 	return { jar, raw, get, post, request, csrf, signIn, cookieHeader };
 }
@@ -261,14 +229,15 @@ test("a new student signs in with only an e-mail address, types the link code an
 	const sent = await b.post("/p/aanmelden", { csrf: b.csrf(start.body), email: " Lina@School.Example " });
 	assert.equal(sent.status, 303);
 	assert.equal(sent.location, "/p/aanmelden/code");
-	// the same headless sign-in the adults use, in the student's language
-	assert.deepEqual(w.headless.sent.at(-1), { email: "lina@school.example", locale: "nl", intent: "signin" });
+	// the same e-mail code the adults use, in the student's language
+	assert.equal(w.people.sent.at(-1).email, "lina@school.example");
+	assert.equal(w.people.sent.at(-1).locale, "nl");
 	const codePage = await b.get("/p/aanmelden/code");
 	assert.match(codePage.body, /l•••@school\.example/);
 	assert.doesNotMatch(codePage.body, /lina@school\.example/);
 	assert.match(codePage.body, /autocomplete="one-time-code"/);
 
-	const signedIn = await b.post("/p/aanmelden/code", { csrf: b.csrf(codePage.body), code: w.headless.codeFor("lina@school.example") });
+	const signedIn = await b.post("/p/aanmelden/code", { csrf: b.csrf(codePage.body), code: w.people.codeFor("lina@school.example") });
 	assert.equal(signedIn.status, 303);
 	assert.equal(signedIn.location, "/p/koppelen", "an account without a learner profile goes to the link step");
 	// the student cookie, and nothing of management's
@@ -297,8 +266,8 @@ test("a new student signs in with only an e-mail address, types the link code an
 		assert.equal(again.location, "/p/mijn", path);
 	}
 
-	// what is stored: the ASafariM subject, never the e-mail address
-	const sub = w.headless.subOf("lina@school.example");
+	// what the session stores: the account id, never the e-mail address
+	const sub = w.people.subOf("lina@school.example");
 	const { rows } = await pool.query("SELECT * FROM learner_accounts WHERE workspace_id = $1", [w.directory.workspace]);
 	assert.equal(rows.length, 1);
 	assert.equal(rows[0].account_sub, sub);
@@ -321,7 +290,7 @@ test("no code, token or e-mail address is ever put in a URL", async () => {
 	const start = await b.get("/p/aanmelden");
 	locations.push((await b.post("/p/aanmelden", { csrf: b.csrf(start.body), email: "noor@school.example" })).location);
 	const page = await b.get("/p/aanmelden/code");
-	const emailCode = w.headless.codeFor("noor@school.example");
+	const emailCode = w.people.codeFor("noor@school.example");
 	locations.push((await b.post("/p/aanmelden/code", { csrf: b.csrf(page.body), code: emailCode })).location);
 	const link = await b.get("/p/koppelen");
 	locations.push((await b.post("/p/koppelen", { csrf: b.csrf(link.body), code })).location);
@@ -347,7 +316,7 @@ test("a wrong e-mail code says so calmly and the student can try again", async (
 	assert.equal(malformed.status, 400);
 	assert.match(malformed.body, /Die code klopt nog niet\./);
 	// spaces between the digits are fine
-	const right = w.headless.codeFor("sam@school.example");
+	const right = w.people.codeFor("sam@school.example");
 	const ok = await b.post("/p/aanmelden/code", { csrf: token, code: `${right.slice(0, 3)} ${right.slice(3)}` });
 	assert.equal(ok.status, 303);
 	assert.equal(ok.location, "/p/koppelen");
@@ -398,7 +367,7 @@ test("an account without a learner profile sees only the link-code step; every f
 });
 
 test("an adult account gets no student session and is pointed to management.breinhap.com", async () => {
-	const w = await world({ adultGrants: ["sub-3"] });
+	const w = await world();
 	// a member of the workspace
 	const teacher = browser(w);
 	const refused = await teacher.signIn("juf@example.test");
@@ -414,7 +383,7 @@ test("an adult account gets no student session and is pointed to management.brei
 	const waiting = browser(w);
 	const first = await waiting.signIn("papa@example.test");
 	assert.equal(first.location, "/p/koppelen", "not an adult yet");
-	const sub = w.headless.subOf("papa@example.test");
+	const sub = w.people.subOf("papa@example.test");
 	await w.store.requestRole(sub, "breinhap.parent", { firstName: "Jan", lastName: "Peeters" });
 	const asked = browser(w);
 	assert.equal((await asked.signIn("papa@example.test")).status, 403);
@@ -427,14 +396,6 @@ test("an adult account gets no student session and is pointed to management.brei
 	assert.equal(ended.status, 303);
 	assert.equal(ended.location, "/p/aanmelden");
 	assert.equal(await w.store.getStudentSession(waiting.raw.get(STUDENT).split(";")[0].split("=")[1], false), null);
-
-	// an account ASafariM knows with an adult role (third new address: sub-3)
-	const known = browser(w);
-	assert.equal(w.headless.subOf("tutor@example.test"), undefined);
-	const res = await known.signIn("tutor@example.test");
-	assert.equal(w.headless.subOf("tutor@example.test"), "sub-3");
-	assert.equal(res.status, 403);
-	assert.match(res.body, /Deze pagina is voor leerlingen/);
 });
 
 test("sign-out ends the session at once", async () => {
@@ -558,13 +519,12 @@ test("the session lasts 14 days idle and 90 days at most; on a shared computer i
 	assert.equal((await shared.get("/p/koppelen")).location, "/p/aanmelden");
 });
 
-test("an account that ASafariM revoked loses its student session", async () => {
+test("an account that was switched off loses its student session", async () => {
 	const w = await world();
 	const b = browser(w);
 	await b.signIn("rik@school.example");
 	assert.equal((await b.get("/p/koppelen")).status, 200);
-	w.headless.revoke(w.headless.subOf("rik@school.example"));
-	w.clock.time += 61_000; // the account check is cached for a minute, as for adults
+	w.people.revoke(w.people.subOf("rik@school.example"));
 	assert.equal((await b.get("/p/koppelen")).location, "/p/aanmelden");
 	const again = await b.signIn("rik@school.example");
 	assert.equal(again.status, 403);
@@ -592,12 +552,12 @@ test("every POST needs the exact Origin and its CSRF token; forms are bounded an
 	assert.equal((await anon.post("/p/aanmelden", { csrf: foreign, email: "a@school.example" })).status, 403);
 	// and without the form cookie no token fits
 	assert.equal((await anon.request("POST", "/p/aanmelden", { form: { csrf: formToken, email: "a@school.example" }, cookie: "" })).status, 403);
-	assert.equal(w.headless.sent.length, 0, "no refused request sent an e-mail");
+	assert.equal(w.people.sent.length, 0, "no refused request sent an e-mail");
 
 	// the code step
 	assert.equal((await anon.post("/p/aanmelden", { csrf: anon.csrf((await anon.get("/p/aanmelden")).body), email: "a@school.example" })).status, 303);
 	const codeToken = anon.csrf((await anon.get("/p/aanmelden/code")).body);
-	const emailCode = w.headless.codeFor("a@school.example");
+	const emailCode = w.people.codeFor("a@school.example");
 	assert.equal((await anon.post("/p/aanmelden/code", { csrf: codeToken, code: emailCode }, { origin: "https://evil.example" })).status, 403);
 	assert.equal((await anon.post("/p/aanmelden/code", { csrf: formToken, code: emailCode })).status, 403);
 	assert.equal((await anon.post("/p/aanmelden/code", { code: emailCode })).status, 403);
@@ -664,11 +624,9 @@ test("the Host boundary: the student routes answer 404 on the management Host, a
 	}
 
 	// a management session is not a student session: neither under its own cookie nor offered as the student's
-	const adultId = randomBytes(32).toString("base64url");
-	const now = w.clock.time;
-	assert.ok(await w.store.saveSession(adultId, { method: "headless", sub: "admin", sid: "s", email: "admin@example.test", csrf: randomBytes(32).toString("base64url"), issuedAt: Math.floor(now / 1000), authTime: Math.floor(now / 1000), accessToken: "headless", expires: now + 3_600_000, tokenExpires: now + 3_600_000 }));
-	assert.equal((await b.get("/", { host: "management.breinhap.com", cookie: `__Host-breinhap-session=${adultId}` })).status, 200, "a real management session");
-	for (const cookie of [`__Host-breinhap-session=${adultId}`, `${STUDENT}=${adultId}`]) {
+	const [name, adultId] = w.people.login("admin").split("=");
+	assert.equal((await b.get("/", { host: "management.breinhap.com", cookie: `${name}=${adultId}` })).status, 200, "a real management session");
+	for (const cookie of [`${name}=${adultId}`, `${STUDENT}=${adultId}`]) {
 		for (const path of ["/p/mijn", "/p/koppelen"]) {
 			const res = await b.get(path, { cookie });
 			assert.equal(res.status, 303, path);
@@ -676,9 +634,9 @@ test("the Host boundary: the student routes answer 404 on the management Host, a
 		}
 		const start = await b.get("/p/aanmelden", { cookie });
 		assert.equal(start.status, 200, "an adult's cookie shows the sign-in form like anyone's");
-		assert.ok(![start.headers["set-cookie"] ?? []].flat().some((line) => line.includes("breinhap-session")), "the management cookie is neither set nor cleared here");
+		assert.ok(![start.headers["set-cookie"] ?? []].flat().some((line) => line.includes(name)), "the management cookie is neither set nor cleared here");
 	}
-	assert.ok(await w.store.getSession(adultId, false), "the management session was not touched");
+	assert.ok(w.people.sessions.has(adultId), "the management session was not touched");
 	// and the store keeps the two apart
 	assert.equal(await w.store.getSession(id, false), null);
 	assert.equal(await w.store.getStudentSession(adultId, false), null);
@@ -721,7 +679,7 @@ test("rate limits like the adult sign-in: per mailbox, per sign-in attempt and p
 	assert.equal(sixth.status, 429);
 	assert.equal(sixth.headers["retry-after"], "60");
 	assert.match(sixth.body, /Dat waren veel pogingen\./);
-	assert.equal(w.headless.sent.length, 5);
+	assert.equal(w.people.sent.length, 5);
 	// the counter is the adults' own: the management sign-in for that mailbox is spent too
 	const adult = await b.post("/login", { email: "druk@school.example" }, { host: "management.breinhap.com", origin: ORIGIN, cookie: "" });
 	assert.equal(adult.status, 429);
@@ -732,7 +690,7 @@ test("rate limits like the adult sign-in: per mailbox, per sign-in attempt and p
 	await c.post("/p/aanmelden", { csrf: c.csrf(start.body), email: "gok@school.example" });
 	const token = c.csrf((await c.get("/p/aanmelden/code")).body);
 	for (let n = 0; n < 5; n++) assert.equal((await c.post("/p/aanmelden/code", { csrf: token, code: "000000" })).status, 400);
-	const spent = await c.post("/p/aanmelden/code", { csrf: token, code: w.headless.codeFor("gok@school.example") });
+	const spent = await c.post("/p/aanmelden/code", { csrf: token, code: w.people.codeFor("gok@school.example") });
 	assert.equal(spent.status, 429);
 	assert.match(spent.body, /Leerling aanmelden/);
 	assert.ok(!c.jar.has(STUDENT));
@@ -765,7 +723,7 @@ test("the pages speak nl, fr, en and de", async () => {
 		assert.ok(start.body.includes(`<h1>${title}</h1>`), lang);
 		assert.ok(start.body.includes(age), lang);
 		assert.equal((await b.signIn(`${lang}@school.example`)).location, "/p/koppelen");
-		assert.equal(w.headless.sent.at(-1).locale, lang, "the e-mail is asked for in the page's language");
+		assert.equal(w.people.sent.at(-1).locale, lang, "the e-mail is asked for in the page's language");
 		assert.ok((await b.get("/p/koppelen")).body.includes(`<h1>${linkTitle}</h1>`), lang);
 	}
 });
@@ -784,7 +742,7 @@ const nextForm = (html) => {
 async function linkedAdult(w, email, { role = "breinhap.parent", target } = {}) {
 	const b = browser(w);
 	await b.signIn(email);
-	const sub = w.headless.subOf(email);
+	const sub = w.people.subOf(email);
 	await member(w.store, sub, role);
 	const principal = { sub, role };
 	const link = await w.directory.link(adminPrincipal, principal, target);
@@ -1093,7 +1051,7 @@ test("management /registreren has one line for students, with the link to breinh
 		});
 	await call("POST", "/register", { email: "nieuw@example.test" });
 	const form = await call("GET", "/login/code");
-	await call("POST", "/login/code", { csrf: /name="csrf" value="([^"]+)"/.exec(form.body)[1], code: w.headless.codeFor("nieuw@example.test") });
+	await call("POST", "/login/code", { csrf: /name="csrf" value="([^"]+)"/.exec(form.body)[1], code: w.people.codeFor("nieuw@example.test") });
 	const lines = { nl: "Ben je leerling?", fr: "Vous êtes élève ?", en: "Are you a student?", de: "Sind Sie Schüler?" };
 	for (const [lang, line] of Object.entries(lines)) {
 		const page = await call("GET", `/registreren?lang=${lang}`);
@@ -1172,7 +1130,7 @@ test("browser, JavaScript off: sign in, link, land on /p/mijn and sign out at 32
 			await page.getByRole("alert").waitFor();
 			assert.match(await page.getByRole("alert").innerText(), /Die code klopt nog niet\./);
 			await fits("the code page with a message");
-			await page.getByLabel("Code uit de e-mail").fill(w.headless.codeFor(email));
+			await page.getByLabel("Code uit de e-mail").fill(w.people.codeFor(email));
 			await page.getByRole("button", { name: "Aanmelden" }).click();
 			await page.waitForURL(`${PUBLIC}/p/koppelen`);
 			assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "Typ je koppelcode");
@@ -1233,7 +1191,7 @@ test("browser, JavaScript off: the shared-computer choice gives a cookie that en
 		await page.getByLabel(/Je suis sur un ordinateur partagé/).check();
 		await page.getByRole("button", { name: "Envoyez-moi un code" }).click();
 		await page.waitForURL(`${PUBLIC}/p/aanmelden/code`);
-		await page.getByLabel("Code reçu par e-mail").fill(w.headless.codeFor("eleve@school.example"));
+		await page.getByLabel("Code reçu par e-mail").fill(w.people.codeFor("eleve@school.example"));
 		await page.getByRole("button", { name: "Se connecter" }).click();
 		await page.waitForURL(`${PUBLIC}/p/koppelen`);
 		const session = (await context.cookies()).find((c) => c.name === STUDENT);
@@ -1245,7 +1203,7 @@ test("browser, JavaScript off: the shared-computer choice gives a cookie that en
 		await page.getByLabel("Votre adresse e-mail").fill("juf@example.test");
 		await page.getByRole("button", { name: "Envoyez-moi un code" }).click();
 		await page.waitForURL(`${PUBLIC}/p/aanmelden/code`);
-		await page.getByLabel("Code reçu par e-mail").fill(w.headless.codeFor("juf@example.test"));
+		await page.getByLabel("Code reçu par e-mail").fill(w.people.codeFor("juf@example.test"));
 		await page.getByRole("button", { name: "Se connecter" }).click();
 		await page.getByRole("heading", { level: 1, name: "Cette page est pour les élèves" }).waitFor();
 		assert.equal(await page.getByRole("link", { name: "Aller à la gestion Breinhap" }).getAttribute("href"), "https://management.breinhap.com/login");
@@ -1480,7 +1438,7 @@ test("progress: the student's own data page shows what is stored, downloads it, 
 	const page = await b.get("/p/mijn/gegevens");
 	assert.equal(page.status, 200);
 	assert.match(page.body, /<h1>Mijn gegevens<\/h1>/);
-	assert.match(page.body, /Je e-mailadres bewaart ASafariM, niet Breinhap/);
+	assert.match(page.body, /Breinhap bewaart dat adres in je account/);
 	assert.match(page.body, /Sinds .* is je account gekoppeld/);
 	assert.match(page.body, /Wat is een prikkel\?: Bezig · 1 antwoord\(en\) · begonnen op /);
 	assert.match(page.body, /90 dagen nadat een opdracht afloopt of wordt ingetrokken/);

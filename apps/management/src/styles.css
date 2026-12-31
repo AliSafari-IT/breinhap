@@ -827,3 +827,23 @@ footer.management-footer {
 .assignment-status li {
 	margin: 0.2rem 0;
 }
+
+/* Passkeys on the sign-in page, and the account components of @asafarim/app-auth on /instellingen. */
+.passkey-login:not([hidden]) {
+	margin-block: 1rem;
+}
+.account-security {
+	--app-auth-bg: var(--card);
+	--app-auth-ink: var(--ink);
+	--app-auth-muted: var(--muted);
+	--app-auth-line: var(--line);
+	--app-auth-field: var(--card);
+	--app-auth-accent: var(--accent);
+	--app-auth-accent-ink: var(--accent-ink);
+	--app-auth-error: var(--bad);
+	display: grid;
+	gap: 2rem;
+	margin-block: 2rem;
+	padding-top: 1.5rem;
+	border-top: 1px solid var(--line);
+}

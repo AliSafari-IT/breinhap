@@ -3,8 +3,7 @@ import { header, websiteHome } from "../header.mjs";
 import { LANGUAGE_NAMES, LANGUAGES, T } from "./i18n.mjs";
 
 /**
- * Breinhap's own sign-in and registration pages (headless: identity sends the codes, Breinhap shows
- * every screen). Plain HTML forms, no inline script or style (the management CSP).
+ * Breinhap's own sign-in and registration pages (accounts.mjs sends the codes). Plain HTML forms, no inline script or style (the management CSP).
  */
 
 const LOCK =
@@ -12,8 +11,8 @@ const LOCK =
 const hidden = (name, value) => `<input type="hidden" name="${name}" value="${esc(value)}">`;
 const error = (lang, code) => (code ? `<p class="error" role="alert" id="form-error">${esc(T[lang].errors[code] ?? T[lang].errors.unavailable)}</p>` : "");
 
-function steps(lang, current, key = "steps") {
-	return `<ol class="auth-steps">${T[lang][key]
+function steps(lang, current) {
+	return `<ol class="auth-steps">${T[lang].steps
 		.map(
 			([title, text], i) =>
 				`<li${i === current ? ' aria-current="step"' : ""}${i < current ? ' class="done"' : ""}><span class="step-n" aria-hidden="true">${i < current ? "✓" : i + 1}</span><div><strong>${title}</strong><small>${text}</small></div></li>`,
@@ -25,11 +24,11 @@ function steps(lang, current, key = "steps") {
  * The page around a card, with the language switch (same path, ?lang=): the ASafariM country & language
  * selector (locale-selector.client.jsx) mounts on it; without JavaScript its links remain.
  */
-export function shell(lang, title, card, { path = "/login", version = "", signout = "", account = "" } = {}) {
+export function shell(lang, title, card, { path = "/login", version = "", signout = "", account = "", head = "" } = {}) {
 	const switcher = `<nav class="lang-switch" aria-label="Taal / Langue / Language / Sprache">${LANGUAGES.map((l) =>
 		l === lang ? `<span aria-current="true" lang="${l}">${l.toUpperCase()}</span>` : `<a href="${esc(path)}${path.includes("?") ? "&amp;" : "?"}lang=${l}" lang="${l}" hreflang="${l}" title="${LANGUAGE_NAMES[l]}">${l.toUpperCase()}</a>`,
 	).join("")}</nav>`;
-	return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} — Breinhap</title><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/locale-selector.css"><script src="/theme.js"></script><script src="/locale-selector.js" defer></script></head><body class="auth-body"><a class="skip" href="#inhoud">${lang === "fr" ? "Aller au contenu" : lang === "en" ? "Skip to content" : lang === "de" ? "Zum Inhalt" : "Naar inhoud"}</a>${header({ lang, ...(account ? { href: "/" } : {}), tools: `<div class="locale-selector" data-locale-selector data-lang="${lang}">${switcher}</div>` })}<main id="inhoud" tabindex="-1" class="auth"><section class="auth-card" aria-labelledby="auth-title">${account}<p class="eyebrow">${T[lang].eyebrow}</p><h1 id="auth-title">${esc(title)}</h1>${card}${signout}</section></main><footer>${esc(T[lang].appName)} · ${esc(version)}</footer></body></html>`;
+	return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} — Breinhap</title><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/locale-selector.css"><script src="/theme.js"></script><script src="/locale-selector.js" defer></script>${head}</head><body class="auth-body"><a class="skip" href="#inhoud">${lang === "fr" ? "Aller au contenu" : lang === "en" ? "Skip to content" : lang === "de" ? "Zum Inhalt" : "Naar inhoud"}</a>${header({ lang, ...(account ? { href: "/" } : {}), tools: `<div class="locale-selector" data-locale-selector data-lang="${lang}">${switcher}</div>` })}<main id="inhoud" tabindex="-1" class="auth"><section class="auth-card" aria-labelledby="auth-title">${account}<p class="eyebrow">${T[lang].eyebrow}</p><h1 id="auth-title">${esc(title)}</h1>${card}${signout}</section></main><footer>${esc(T[lang].appName)} · ${esc(version)}</footer></body></html>`;
 }
 
 /** Sign in or register: one e-mail field. */
@@ -40,38 +39,17 @@ export function emailPage(lang, { register = false, email = "", errorCode = "", 
 <form method="post" action="${register ? "/register" : "/login"}" class="auth-form" novalidate>${stepUp ? hidden("stepUp", "1") : ""}${next ? hidden("next", next) : ""}
 <div class="field"><label for="email">${t.email}</label><input id="email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="${esc(t.emailPlaceholder)}" value="${esc(email)}"${errorCode ? ' aria-invalid="true" aria-describedby="form-error"' : ""}></div>
 ${error(lang, errorCode)}<button type="submit" class="action-block">${t.sendCode} <span aria-hidden="true">→</span></button></form>
-<p class="auth-secure">${LOCK} ${t.secure}</p>
+${register ? "" : passkeyButton(lang, next)}<p class="auth-secure">${LOCK} ${t.secure}</p>
 <p class="auth-switch">${switchText} <a href="${register ? "/login" : "/register"}">${switchLink}</a></p>
 <p class="auth-student">${t.student}</p>`;
-	return shell(lang, register ? t.registerTitle : t.signinTitle, card, { path: register ? "/register" : stepUp ? `/login?opnieuw=1&next=${encodeURIComponent(next ?? "/")}` : switching ? "/login?switch=1" : next && next !== "/" ? `/login?next=${encodeURIComponent(next)}` : "/login", version });
+	return shell(lang, register ? t.registerTitle : t.signinTitle, card, { path: register ? "/register" : stepUp ? `/login?opnieuw=1&next=${encodeURIComponent(next ?? "/")}` : switching ? "/login?switch=1" : next && next !== "/" ? `/login?next=${encodeURIComponent(next)}` : "/login", version, head: register ? "" : '<script src="/passkey-login.js" defer></script>' });
 }
 
-/**
- * The same page while ASafariM's headless sign-in is not switched on (ASAFARIM_HEADLESS_SECRET unset): one button to
- * the ASafariM sign-in page. It follows the page's language and has the language selector like the main one.
- */
-export function fallbackPage(lang, { register = false, version, next = null, switching = false }) {
+/** Hidden until its script finds that this browser can use passkeys; the e-mail code always works. */
+const passkeyButton = (lang, next) => {
 	const t = T[lang];
-	const [switchText, switchLink] = register ? t.toSignin : t.toRegister;
-	const card = `<p class="auth-lead">${register ? t.fallbackRegisterLead : t.fallbackSigninLead}</p>${register ? steps(lang, 0, "fallbackSteps") : ""}
-<a class="action action-block" href="/auth/start${startQuery({ fresh: switching && !register, next })}">${register ? t.fallbackRegisterButton : t.fallbackSigninButton} <span aria-hidden="true">→</span></a>
-<p class="auth-secure">${LOCK} ${t.secure}</p>
-<p class="auth-switch">${switchText} <a href="${register ? "/login" : "/register"}">${switchLink}</a></p>
-<p class="auth-student">${t.student}</p>`;
-	return shell(lang, register ? t.registerTitle : t.signinTitle, card, { path: register ? "/register" : switching ? "/login?switch=1" : next && next !== "/" ? `/login?next=${encodeURIComponent(next)}` : "/login", version });
-}
-
-/**
- * The query for /auth/start. Switching account asks ASafariM for a new sign-in (fresh=1: prompt=login), because
- * otherwise its still-open session signs the browser straight back in as the same person.
- */
-function startQuery({ fresh, next }) {
-	const query = new URLSearchParams();
-	if (fresh) query.set("fresh", "1");
-	if (next && next !== "/") query.set("next", next);
-	const text = query.toString();
-	return text ? `?${esc(text)}` : "";
-}
+	return `<div class="passkey-login" data-passkey-login data-next="${esc(next ?? "/")}" data-refused="${esc(t.passkeyRefused)}" data-unavailable="${esc(t.errors.unavailable)}" hidden><button type="button" class="action-block secondary">${esc(t.passkeyButton)}</button><p class="error" role="alert" hidden></p></div>`;
+};
 
 export function codePage(lang, { masked, csrf, register = false, errorCode = "", version }) {
 	const t = T[lang];
@@ -222,6 +200,6 @@ export function settingsPage(lang, { csrf, email, voices = {}, catalogue, langua
 	const names = without.map((reading) => `<span lang="${reading}">${esc(LANGUAGE_NAMES[reading])}</span>`).join(", ");
 	const others = without.length ? `<p class="muted">${t.onlyDevice(names)}</p>` : "";
 	const notice = saved ? `<p class="notice" role="status">${esc(t.saved)}</p>` : "";
-	const card = `<h2>${esc(t.heading)}</h2><p class="auth-lead">${esc(t.lead)}</p>${notice}<form class="auth-form" method="post" action="/instellingen?lang=${lang}"><input type="hidden" name="csrf" value="${esc(csrf)}">${rows}${others}<button type="submit" class="action-block">${esc(t.save)}</button></form><p><a href="${esc(websiteHome(lang))}">${esc(t.back)}</a></p>`;
-	return shell(lang, t.title, card, { path: "/instellingen", version, account: accountStrip(lang, csrf, email) });
+	const card = `<h2>${esc(t.heading)}</h2><p class="auth-lead">${esc(t.lead)}</p>${notice}<form class="auth-form" method="post" action="/instellingen?lang=${lang}"><input type="hidden" name="csrf" value="${esc(csrf)}">${rows}${others}<button type="submit" class="action-block">${esc(t.save)}</button></form><section class="account-security" data-account-security data-lang="${lang}"><noscript><p>${esc(T[lang].securityNoScript)}</p></noscript></section><p><a href="${esc(websiteHome(lang))}">${esc(t.back)}</a></p>`;
+	return shell(lang, t.title, card, { path: "/instellingen", version, head: '<link rel="stylesheet" href="/account-security.css"><script src="/account-security.js" defer></script>', account: accountStrip(lang, csrf, email) });
 }

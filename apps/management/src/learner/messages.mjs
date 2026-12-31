@@ -377,10 +377,10 @@ const M = {
 	],
 	gdAccountTitle: ["Je account", "Your account", "Votre compte", "Dein Konto"],
 	gdAccount: [
-		"Je meldt je aan met een ASafariM-account. Je e-mailadres bewaart ASafariM, niet Breinhap: Breinhap kent alleen een nummer voor je account.",
-		"You sign in with an ASafariM account. ASafariM keeps your e-mail address, not Breinhap: Breinhap only knows a number for your account.",
-		"Vous vous connectez avec un compte ASafariM. C’est ASafariM qui conserve votre adresse e-mail, pas Breinhap : Breinhap ne connaît qu’un numéro pour votre compte.",
-		"Du meldest dich mit einem ASafariM-Konto an. Deine E-Mail-Adresse speichert ASafariM, nicht Breinhap: Breinhap kennt nur eine Nummer für dein Konto.",
+		"Je meldt je aan met je e-mailadres en een code. Breinhap bewaart dat adres in je account, zodat we je een code kunnen sturen. Je opdrachten en voortgang staan onder een nummer, niet onder je adres.",
+		"You sign in with your e-mail address and a code. Breinhap keeps that address in your account, so that we can send you a code. Your assignments and progress are stored under a number, not under your address.",
+		"Vous vous connectez avec votre adresse e-mail et un code. Breinhap conserve cette adresse dans votre compte pour pouvoir vous envoyer un code. Vos devoirs et votre progression sont enregistrés sous un numéro, pas sous votre adresse.",
+		"Du meldest dich mit deiner E-Mail-Adresse und einem Code an. Breinhap speichert diese Adresse in deinem Konto, damit wir dir einen Code senden können. Deine Aufgaben und dein Fortschritt stehen unter einer Nummer, nicht unter deiner Adresse.",
 	],
 	gdLinked: [
 		"Sinds {0} is je account gekoppeld aan een leerlingprofiel van je leerkracht, begeleider of ouder.",
@@ -432,10 +432,10 @@ const M = {
 	],
 	gdDeleteTitle: ["Je account verwijderen", "Delete your account", "Supprimer votre compte", "Dein Konto löschen"],
 	gdDelete: [
-		"Wil je ook je ASafariM-account verwijderen? Dat staat hier uitgelegd:",
-		"Do you also want to delete your ASafariM account? It is explained here:",
-		"Vous voulez aussi supprimer votre compte ASafariM ? C’est expliqué ici :",
-		"Möchtest du auch dein ASafariM-Konto löschen? Das wird hier erklärt:",
+		"Wil je ook je Breinhap-account verwijderen? Dat staat hier uitgelegd:",
+		"Do you also want to delete your Breinhap account? It is explained here:",
+		"Vous voulez aussi supprimer votre compte Breinhap ? C’est expliqué ici :",
+		"Möchtest du auch dein Breinhap-Konto löschen? Das wird hier erklärt:",
 	],
 	gdDeleteLink: ["Je gegevens verwijderen", "Delete your data", "Supprimer vos données", "Deine Daten löschen"],
 };

@@ -612,11 +612,11 @@ export const MESSAGES = {
 		"fr": "L’invitation a déjà été utilisée ou modifiée.",
 		"de": "Die Einladung wurde bereits verwendet oder geändert."
 	},
-	"De vereiste ASafariM-toegang ontbreekt.": {
-		"nl": "De vereiste ASafariM-toegang ontbreekt.",
-		"en": "The required ASafariM access is missing.",
-		"fr": "L’accès ASafariM requis est absent.",
-		"de": "Der erforderliche ASafariM-Zugang fehlt."
+	"Een leerlingaccount kan geen beheertoegang krijgen.": {
+		"nl": "Een leerlingaccount kan geen beheertoegang krijgen.",
+		"en": "A student account cannot get management access.",
+		"fr": "Un compte élève ne peut pas obtenir d’accès à la gestion.",
+		"de": "Ein Schülerkonto kann keinen Verwaltungszugang erhalten."
 	},
 	"Deze PDF bevat scripts, bijlagen of acties. Sla hem opnieuw op als gewone PDF (bijvoorbeeld via Afdrukken naar PDF).": {
 		"nl": "Deze PDF bevat scripts, bijlagen of acties. Sla hem opnieuw op als gewone PDF (bijvoorbeeld via Afdrukken naar PDF).",
@@ -804,11 +804,11 @@ export const MESSAGES = {
 		"fr": "Ce compte n’est pas un parent, accompagnateur ou enseignant actif dans cet espace. Approuvez d’abord son rôle.",
 		"de": "Dieses Konto ist in diesem Arbeitsbereich kein aktives Eltern-, Betreuer- oder Lehrkraftkonto. Genehmigen Sie zuerst die Rolle."
 	},
-	"Dit account moet actief zijn, de gekozen ASafariM-rol hebben en nog geen lid van deze werkplek zijn.": {
-		"nl": "Dit account moet actief zijn, de gekozen ASafariM-rol hebben en nog geen lid van deze werkplek zijn.",
-		"en": "This account must be active, have the selected ASafariM role and not already be a member of this workspace.",
-		"fr": "Ce compte doit être actif, avoir le rôle ASafariM choisi et ne pas encore être membre de cet espace.",
-		"de": "Dieses Konto muss aktiv sein, die ausgewählte ASafariM-Rolle besitzen und darf noch kein Mitglied dieses Arbeitsbereichs sein."
+	"Dit account moet actief zijn, geen leerlingaccount zijn en nog geen lid van deze werkplek zijn.": {
+		"nl": "Dit account moet actief zijn, geen leerlingaccount zijn en nog geen lid van deze werkplek zijn.",
+		"en": "This account must be active, not be a student account and not already be a member of this workspace.",
+		"fr": "Ce compte doit être actif, ne pas être un compte élève et ne pas encore être membre de cet espace.",
+		"de": "Dieses Konto muss aktiv sein, darf kein Schülerkonto und noch kein Mitglied dieses Arbeitsbereichs sein."
 	},
 	"Dit bestand bestaat niet, is niet van jou of is niet klaar.": {
 		"nl": "Dit bestand bestaat niet, is niet van jou of is niet klaar.",
