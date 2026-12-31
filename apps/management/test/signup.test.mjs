@@ -72,14 +72,17 @@ test("registering: e-mail, code, profile, then the administrator approves by nam
 	assert.equal(wrong.status, 400);
 	assert.match(wrong.body, /Die code klopt niet/);
 	// a Redis failure after the code is used must not cost the person their new session
-	const { audit } = store;
-	store.audit = async () => {
+	const { takeFlow } = store;
+	let failures = 0;
+	store.takeFlow = async () => {
+		failures++;
 		throw new Error("Redis is away");
 	};
 	const ok = await call("/login/code", { method: "POST", body: `csrf=${token}&code=${people.codeFor("kim@example.test")}` });
 	assert.equal(ok.status, 303);
 	assert.equal(ok.headers.Location, "/");
-	store.audit = audit;
+	store.takeFlow = takeFlow;
+	assert.equal(failures, 1);
 
 	// signed in, no membership yet: the profile form completes the registration
 	assert.equal((await call("/")).headers.Location, "/registreren");
