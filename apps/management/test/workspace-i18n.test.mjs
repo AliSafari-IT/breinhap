@@ -143,7 +143,7 @@ test("every fixed text on the workspace pages has a translation", async () => {
 		if (file === "practice/authoring.mjs" && node.type === "AssignmentExpression" && node.left.object?.name === "errors" && node.right.type === "Literal") check(node.right.value, at);
 		for (const [key, child] of Object.entries(node)) if (key !== "loc") visit(child, file);
 	};
-	const files = (await readdir(src, { recursive: true })).filter((file) => file.endsWith(".mjs") && !/^(vendor|learner|account)\/|messages/.test(file));
+	const files = (await readdir(src, { recursive: true })).filter((file) => file.endsWith(".mjs") && !/^(?:vendor|learner|account)\//.test(file) && file !== "workspace-messages.mjs");
 	assert.ok(files.includes("packs-page.mjs"));
 	for (const file of files) visit(parse(await readFile(new URL(file, src), "utf8"), { ecmaVersion: "latest", sourceType: "module", locations: true }), file);
 	assert.deepEqual([...missing], []);
