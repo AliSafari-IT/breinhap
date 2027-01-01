@@ -1,5 +1,9 @@
+import { dayEnd, dayStart } from "./dates.mjs";
+import { myContentPage } from "./studio/content-page.mjs";
+import { filterOf } from "./studio/parts.mjs";
+import { audienceOf, targetsOf } from "./studio/audience.mjs";
 import { tr, ui } from "./workspace-i18n.mjs";
-import { validate } from "./content.mjs";
+import { reviewReadiness, validate } from "./content.mjs";
 import { esc } from "./directory-pages.mjs";
 import { ORIGIN, readForm } from "./identity.mjs";
 import {
@@ -7,7 +11,6 @@ import {
 	editorPage,
 	errorsOf,
 	fromForm,
-	libraryPage,
 	SUBJECTS,
 	toValues,
 } from "./library.mjs";
@@ -17,7 +20,6 @@ import { assignmentCountsPage, assignmentsPage } from "./assignments-page.mjs";
 import { learnerUrl, mintedPage, packAttemptPage, packEditorPage, packLinksPage, packResultsPage, packsListPage } from "./packs-page.mjs";
 import { randomBytes } from "node:crypto";
 import { PackAuthoring } from "./practice/authoring.mjs";
-import { LINK_TARGETS } from "./directory.mjs";
 import { issueText, reviewPage, reviewQueuePage } from "./review.mjs";
 import { assertSupported, studentPayload, SUPPORTED_SCHEMA_VERSIONS } from "./vendor/content-mission.mjs";
 
@@ -38,16 +40,10 @@ const notice = (text, role = "status") =>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-/** A plain day boundary in UTC; the assignment service rejects anything malformed or out of range. */
-const dayValue = (value, end) => {
-	if (!value) return null;
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-	const parsed = new Date(`${value}T00:00:00.000Z`);
-	if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) return "invalid";
-	return `${value}T${end ? "23:59:59.999" : "00:00:00.000"}Z`;
-};
+/** A day from a form as the first or last moment of that day in Belgium; "invalid" is refused by the store. */
+const dayValue = (value, end) => (value ? (end ? dayEnd(value) : dayStart(value)) ?? "invalid" : null);
 
-export async function handleLibrary(req, url, { identity, content, publishing, assignments, practice, extractions }) {
+export async function handleLibrary(req, url, { identity, content, publishing, assignments, practice, extractions, drafts }) {
 	const path = url.pathname;
 	if (path !== "/bibliotheek" && !path.startsWith("/bibliotheek/")) return null;
 	if (!["GET", "HEAD", "POST"].includes(req.method))
@@ -115,19 +111,31 @@ export async function handleLibrary(req, url, { identity, content, publishing, a
 	// the library
 	if (path === "/bibliotheek") {
 		if (req.method === "POST") return { status: 405, title: tr("Niet toegestaan"), body: "", headers: { Allow: "GET" } };
-		const q = url.searchParams.get("q")?.trim().slice(0, 100) ?? "";
-		const subject = SUBJECTS.some(([v]) => v === url.searchParams.get("vak")) ? url.searchParams.get("vak") : "";
-		const grade = /^[1-6]$/.test(url.searchParams.get("jaar") ?? "") ? url.searchParams.get("jaar") : "";
+		const filter = filterOf(url.searchParams);
+		const { q, subject, grade } = filter;
 		return guard(async () => {
-			const rows = await content.list(principal, {
-				...(q ? { q } : {}),
-				...(subject ? { subject } : {}),
-				...(grade ? { grade: Number(grade) } : {}),
-			});
-			const archived = url.searchParams.get("gearchiveerd") === "1" ? notice(tr("Het leerobject is gearchiveerd.")) : "";
+			const asked = url.searchParams;
+			const done = ID.test(asked.get("klaar") ?? "");
+			const feedback = done
+				? notice(tr("De missie is bewaard. Laat ze nakijken als ze af is; daarna kan ze gepubliceerd en gegeven worden."))
+				: asked.get("bewaard") === "1"
+					? notice(tr("Bewaard. Je kunt later verder."))
+					: asked.get("weggegooid") === "1"
+						? notice(tr("Weggegooid."))
+						: asked.get("aangeboden") === "1"
+							? notice(tr("De missie wordt nagekeken. Je ziet hier wanneer dat klaar is."))
+							: asked.get("gearchiveerd") === "1"
+								? notice(tr("Het leerobject is gearchiveerd."))
+								: "";
+			const author = await content.directory.can(principal, "content.author");
+			const [objects, making, packs] = await Promise.all([
+				content.list(principal, { ...(q ? { q } : {}), ...(subject ? { subject } : {}), ...(grade ? { grade: Number(grade) } : {}) }),
+				author && drafts ? drafts.list(principal) : [],
+				author && practice ? practice.list(principal, filter) : [],
+			]);
 			const canReview = await content.directory.can(principal, "content.review");
 			const pending = canReview ? (await content.reviewQueue(principal)).length : 0;
-			return { status: 200, title: tr("Bibliotheek"), body: libraryPage(rows, { q, subject, grade, notice: archived, canReview, canPublish, canAssign, pending }), active: "/bibliotheek" };
+			return { status: 200, title: tr("Mijn inhoud"), body: myContentPage({ objects, drafts: making, packs, filter, csrf, notice: feedback, canReview, canPublish, canAssign, pending }), active: "/bibliotheek" };
 		});
 	}
 
@@ -352,13 +360,9 @@ export async function handleLibrary(req, url, { identity, content, publishing, a
 					title: tr("Voortgang van toewijzingen"),
 					body: assignmentCountsPage(await assignments.statusCounts(principal)),
 				};
-			const targets = LINK_TARGETS[principal.role] ?? [];
-			const [publications, learners, groups, list] = await Promise.all([
+			const [publications, targets, list] = await Promise.all([
 				assignments.publications(principal),
-				targets.includes("learner")
-					? content.directory.learners(principal)
-					: [],
-				targets.includes("group") ? content.directory.groups(principal) : [],
+				audienceOf(principal.role) ? targetsOf(principal, content.directory) : [],
 				assignments.listWithStatus(principal),
 			]);
 			const feedback = url.searchParams.get("toegewezen")
@@ -371,7 +375,7 @@ export async function handleLibrary(req, url, { identity, content, publishing, a
 			return {
 				status: 200,
 				title: tr("Inhoud toewijzen"),
-				body: assignmentsPage({ publications, learners, groups, assignments: list, csrf, notice: feedback }),
+				body: assignmentsPage({ publications, targets, assignments: list, csrf, notice: feedback, canPublish }),
 				active: "/bibliotheek",
 			};
 		});
@@ -422,7 +426,7 @@ export async function handleLibrary(req, url, { identity, content, publishing, a
 		});
 	}
 
-	const match = /^\/bibliotheek\/([a-z0-9-]{1,80})(?:\/(vastleggen|dupliceren|archiveren|voorbeeld|aanbieden))?$/.exec(path);
+	const match = /^\/bibliotheek\/([a-z0-9-]{1,80})(?:\/(vastleggen|dupliceren|archiveren|voorbeeld|aanbieden|laten-nakijken))?$/.exec(path);
 	if (!match || !ID.test(match[1])) return { status: 404, title: tr("Niet gevonden"), body: ui`<a href="/bibliotheek">Naar de bibliotheek</a>` };
 	const [, id, action] = match;
 	// breinhap#28: the preview only reads; its state lives in the URL
@@ -508,13 +512,22 @@ export async function handleLibrary(req, url, { identity, content, publishing, a
 				};
 			}
 		});
-	if (action === "aanbieden")
+	if (action === "aanbieden" || action === "laten-nakijken")
 		return guard(async () => {
-			const revision = Number(form.get("revision"));
+			const oneStep = action === "laten-nakijken";
+			let revision = Number(form.get("revision"));
 			const back = ui`<p><a href="/bibliotheek/${esc(id)}">${tr("Terug naar het leerobject")}</a></p>`;
 			try {
+				if (oneStep) {
+					// breinhap#156: freeze what is saved now (unless that is done already) and offer it, in one step
+					const draft = await content.get(principal, id);
+					const issues = reviewReadiness(draft.content, draft.sources);
+					if (issues.length) throw Object.assign(new ContentError("not_ready"), { issues });
+					const latest = draft.revisions[0];
+					revision = latest && !draft.draftChanged && !latest.decision ? latest.revision : (await content.snapshot(principal, id, draft.version)).revision;
+				}
 				await content.submit(principal, id, revision);
-				return redirect(`/bibliotheek/${id}?aangeboden=${revision}`);
+				return redirect(oneStep ? "/bibliotheek?aangeboden=1" : `/bibliotheek/${id}?aangeboden=${revision}`);
 			} catch (error) {
 				const problem = (text, issues = []) => ({
 					status: error?.code === "not_found" ? 404 : 409,
@@ -530,6 +543,7 @@ export async function handleLibrary(req, url, { identity, content, publishing, a
 				if (error?.code === "already_reviewed") return problem(tr("Deze revisie is al nagekeken."));
 				if (error?.code === "not_ready")
 					return problem(tr("Deze revisie is nog niet klaar om na te kijken:"), error.issues ?? []);
+				if (error?.code === "stale") return problem(tr("Het leerobject is intussen gewijzigd. Probeer opnieuw."));
 				if (error?.code === "invalid")
 					return problem(tr("Kies een bestaande revisie."));
 				throw error;
@@ -749,8 +763,8 @@ async function handlePacks(req, url, { principal, practice, csrf, form, refused 
 				const options = { nonce };
 				if (days) options.expiryDays = Number(days);
 				if (from) {
-					const date = new Date(`${from}T00:00:00.000Z`);
-					if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || Number.isNaN(+date)) throw Object.assign(new Error("invalid"), { code: "invalid" });
+					const date = dayStart(from);
+					if (!date) throw Object.assign(new Error("invalid"), { code: "invalid" });
 					if (date > new Date()) options.notBefore = date;
 				}
 				const minted = parts[2] === "roteren"

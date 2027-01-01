@@ -195,7 +195,8 @@ test("an author creates, finds, edits and snapshots a learning object; the libra
 
 	const library = await s.call("/bibliotheek?vak=biologie&jaar=3&q=prikkel", { who: teacher });
 	assert.match(library.body, /Prikkel en reactie/);
-	assert.match(library.body, /Concept/);
+	assert.match(library.body, /Klaar<\/span>/);
+	assert.match(library.body, /Laten nakijken/);
 	assert.doesNotMatch((await s.call("/bibliotheek?vak=wiskunde", { who: teacher })).body, /Prikkel en reactie/);
 
 	const saved = await s.call("/bibliotheek/prikkel-reactie", {
@@ -228,7 +229,7 @@ test("a refused save keeps every typed word and puts each error on its field", a
 	assert.match(res.body, /Kies welke ingevulde optie het juiste antwoord is/);
 	assert.match(res.body, /href="#f-missions-0-practice-0-answerIndex"/);
 	assert.match(res.body, /Vul er minstens 1 in/);
-	assert.match((await s.call("/bibliotheek", { who: teacher })).body, /Geen leerobjecten gevonden/);
+	assert.match((await s.call("/bibliotheek", { who: teacher })).body, /Je hebt nog niets gemaakt/);
 	// a code that is not kebab-case
 	const badId = await s.call("/bibliotheek/nieuw", { who: teacher, method: "POST", form: { ...validFields(), id: "Mijn Code" } });
 	assert.equal(badId.status, 422);
@@ -303,7 +304,7 @@ test("forms need the session's CSRF token and the management origin; GET never c
 	assert.equal((await s.call("/bibliotheek/nieuw", { who: teacher, method: "POST", form: { ...validFields(), csrf: "forged" } })).status, 403);
 	assert.equal((await s.call("/bibliotheek/nieuw", { who: teacher, method: "POST", form: validFields(), origin: "https://evil.example" })).status, 403);
 	assert.equal((await s.call("/bibliotheek/prikkel-reactie/archiveren", { who: teacher })).status, 405);
-	assert.match((await s.call("/bibliotheek", { who: teacher })).body, /Geen leerobjecten gevonden/);
+	assert.match((await s.call("/bibliotheek", { who: teacher })).body, /Je hebt nog niets gemaakt/);
 });
 
 test("without the database the library says it is not set up, and refuses saves", async () => {
@@ -1077,10 +1078,10 @@ test("extraction: the screens follow ?lang=, the ASafariM locale cookie and the 
 // breinhap#86: exercise the real identity/Redis/Postgres routes in each workspace locale.
 test("workspace locales cover library/edit/preview/import/files/learners/admin and preserve data and permissions", async () => {
 	const copy = {
-		nl: { library: "Bibliotheek", students: "Leerlingen", admin: "Toegang beheren", save: "Opslaan", atMost: "Hoogstens 6.", new: "Nieuw leerobject" },
-		fr: { library: "Bibliothèque", students: "Élèves", admin: "Gestion des accès", save: "Enregistrer", atMost: "Au maximum 6.", new: "Nouvel objet pédagogique" },
-		en: { library: "Library", students: "Students", admin: "Access management", save: "Save", atMost: "At most 6.", new: "New learning object" },
-		de: { library: "Bibliothek", students: "Schüler", admin: "Zugangsverwaltung", save: "Speichern", atMost: "Höchstens 6.", new: "Neues Lernobjekt" },
+		nl: { library: "Mijn inhoud", students: "Mijn klassen", admin: "Toegang beheren", save: "Opslaan", atMost: "Hoogstens 6.", new: "Nieuw leerobject" },
+		fr: { library: "Mon contenu", students: "Mes classes", admin: "Gestion des accès", save: "Enregistrer", atMost: "Au maximum 6.", new: "Nouvel objet pédagogique" },
+		en: { library: "My content", students: "My classes", admin: "Access management", save: "Save", atMost: "At most 6.", new: "New learning object" },
+		de: { library: "Meine Inhalte", students: "Meine Klassen", admin: "Zugangsverwaltung", save: "Speichern", atMost: "Höchstens 6.", new: "Neues Lernobjekt" },
 	};
 	for (const [lang, words] of Object.entries(copy)) {
 		const s = await stack({ locale: lang });

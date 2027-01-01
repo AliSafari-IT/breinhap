@@ -134,7 +134,7 @@ test("administrators manage learners, groups and links; the linked teacher then 
 	const none = await s.call("/leerlingen", { cookie: parent.cookie });
 	assert.equal(none.status, 200);
 	assert.doesNotMatch(none.body, /Ann|Bo\b/);
-	assert.match(none.body, /nog geen leerlingen aan jou gekoppeld/);
+	assert.match(none.body, /Je kind staat hier nog niet/);
 });
 
 test("a link code is made on the pages, shown once, and the administrator can end the link (breinhap#134)", async () => {
