@@ -119,11 +119,11 @@ export class Directory {
 	}
 
 	/** The role's capabilities plus the active explicit grants. Empty for anything that is not an adult. */
-	async capabilities(principal) {
+	async capabilities(principal, db = this.pool) {
 		if (!isAdult(principal)) return new Set();
 		const caps = new Set(ROLE_CAPABILITIES[principal.role] ?? []);
 		if (principal.role !== "breinhap.admin") {
-			const { rows } = await this.pool.query(
+			const { rows } = await db.query(
 				"SELECT capability FROM capability_grants WHERE workspace_id = $1 AND adult_sub = $2 AND revoked_at IS NULL",
 				[this.workspace, principal.sub],
 			);
@@ -132,13 +132,16 @@ export class Directory {
 		return caps;
 	}
 
-	async can(principal, capability) {
-		return (await this.capabilities(principal)).has(capability);
+	async can(principal, capability, db = this.pool) {
+		return (await this.capabilities(principal, db)).has(capability);
 	}
 
-	/** Refuses (and audits) an action the principal's capabilities do not cover. */
-	async require(principal, capability, action) {
-		if (await this.can(principal, capability)) return;
+	/**
+	 * Refuses (and audits) an action the principal's capabilities do not cover. Inside a transaction, pass its
+	 * client as `db`: a second connection per request could use up the small pool.
+	 */
+	async require(principal, capability, action, db = this.pool) {
+		if (await this.can(principal, capability, db)) return;
 		await this.audit(principal?.sub, action, capability, "denied");
 		fail("forbidden");
 	}
@@ -339,8 +342,8 @@ export class Directory {
 
 	/** A child this parent added and is still linked to; anybody else's, also one an administrator made, is `not_found`. */
 	async ownChild(principal, id, db = this.pool, lock = false) {
-		await this.require(principal, "learners.add_own", "learner.read_own");
-		const { rows } = await db.query(
+		await this.require(principal, "learners.add_own", "learner.read_own", db);
+		const read = (suffix = "") => db.query(
 			`SELECT l.id, l.display_name AS "displayName", l.school_year AS "schoolYear",
 			   EXISTS (SELECT 1 FROM adult_links o WHERE o.learner_id = l.id AND o.revoked_at IS NULL AND o.adult_sub <> $3)
 			   OR EXISTS (SELECT 1 FROM group_learners gl JOIN groups g ON g.id = gl.group_id AND g.archived_at IS NULL
@@ -348,18 +351,22 @@ export class Directory {
 			 FROM learners l
 			 WHERE l.workspace_id = $1 AND l.id = $2 AND l.created_by = $3 AND l.added_by_parent AND l.archived_at IS NULL
 			   AND EXISTS (SELECT 1 FROM adult_links a WHERE a.workspace_id = l.workspace_id AND a.adult_sub = $3
-			                AND a.learner_id = l.id AND a.revoked_at IS NULL)${lock ? " FOR UPDATE OF l" : ""}`,
+			                AND a.learner_id = l.id AND a.revoked_at IS NULL)${suffix}`,
 			[this.workspace, this.uuid(id), principal.sub],
 		);
+		// after waiting for the lock, only a new statement sees a link or group that was being added meanwhile
+		if (lock) await read(" FOR UPDATE OF l");
+		const { rows } = await read();
 		return rows[0] ?? fail("not_found");
 	}
 
+	/** Errors: `invalid`, `not_found`, and `shared` (see archiveOwnChild). */
 	async updateOwnChild(principal, id, { displayName, schoolYear }) {
 		const name = cleanName(displayName, 40);
 		const year = Number(schoolYear);
 		if (!SCHOOL_YEARS.includes(year)) fail("invalid");
 		await this.transaction(async (db) => {
-			await this.ownChild(principal, id, db, true);
+			if ((await this.ownChild(principal, id, db, true)).shared) fail("shared");
 			await db.query("UPDATE learners SET display_name = $3, school_year = $4 WHERE workspace_id = $1 AND id = $2", [this.workspace, id, name, year]);
 			await this.audit(principal.sub, "learner.update_own", id, "done", db);
 		});

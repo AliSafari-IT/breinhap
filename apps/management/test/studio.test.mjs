@@ -408,7 +408,24 @@ test("a parent adds, changes and removes their own child, and nobody else's", as
 	// somebody else works with the child too: an administrator decides
 	const link = await w.directory.link(boss, as("tutor", "tutor"), { learnerId: cas });
 	assert.equal((await w.nieuw.post(`/kinderen/${cas}/weg`, { zeker: "1" })).status, 409);
+	assert.equal((await w.nieuw.post(`/kinderen/${cas}`, { naam: "Iemand", jaar: "1" })).status, 409);
+	const shared = main((await w.nieuw.get(`/kinderen/${cas}`)).body);
+	assert.match(shared, /Casper[\s\S]*Vraag een beheerder/);
+	assert.ok(!shared.includes("<form"));
 	await w.directory.unlink(boss, link);
+	// a link being added at that very moment counts too: nothing is erased
+	const other = await pool.connect();
+	try {
+		await other.query("BEGIN");
+		await other.query("INSERT INTO adult_links (workspace_id, adult_sub, learner_id, granted_by) VALUES ($1, 'tutor', $2, 'admin')", [w.directory.workspace, cas]);
+		const removal = gone(w.directory.archiveOwnChild(as("nieuw", "parent"), cas), "shared");
+		for (let i = 0; i < 100 && !(await pool.query("SELECT 1 FROM pg_locks WHERE NOT granted")).rowCount; i++) await new Promise((done) => setTimeout(done, 20));
+		await other.query("COMMIT");
+		await removal;
+		await other.query("DELETE FROM adult_links WHERE learner_id = $1 AND adult_sub = 'tutor' AND revoked_at IS NULL", [cas]);
+	} finally {
+		other.release();
+	}
 	assert.equal((await w.nieuw.post(`/kinderen/${cas}/weg`)).status, 422);
 	assert.equal((await w.nieuw.post(`/kinderen/${cas}/weg`, { zeker: "1" })).location, "/?verwijderd=1");
 	assert.deepEqual(await w.assignments.availableForLearner(cas), []);
@@ -446,6 +463,11 @@ test("a parent gives their own mission to their own child: only after reading it
 	// changed after it was read: read it again
 	const draft = await w.content.get(as("mama", "parent"), id);
 	await w.content.update(as("mama", "parent"), id, draft.version, { ...draft.content, title: "Breuken, versie twee" }, draft.sources);
+	// also when the change is made while trying it out: the trial starts again
+	const onward = await w.mama.get(`/geven/nakijken?${new URLSearchParams({ ...state, versie, pagina: "1" })}`);
+	assert.equal(onward.status, 409);
+	assert.match(onward.body, /intussen gewijzigd/);
+	assert.ok(onward.body.includes(`versie=${hashOn(onward.body)}`) && !onward.body.includes(versie));
 	const stale = await w.mama.post("/geven", { ...state, versie, gelezen: "1" });
 	assert.equal(stale.status, 409);
 	assert.match(stale.body, /intussen gewijzigd[\s\S]*(?<!checked)> Ik heb de hele missie gelezen/);
@@ -482,7 +504,9 @@ test("a parent gives their own mission to their own child: only after reading it
 	assert.match((await w.mama.get("/voortgang")).body, /Breuken, versie twee: <span class="state pending">bezig sinds/);
 	// what the child has does not change when its maker goes on with it, until it is given again
 	const second = await w.content.get(as("mama", "parent"), id);
-	await w.content.update(as("mama", "parent"), id, second.version, { ...second.content, title: "Breuken, versie drie" }, second.sources);
+	await w.content.update(as("mama", "parent"), id, second.version, { ...second.content, title: "Breuken, versie drie", grade: second.content.grade === 1 ? 2 : 1 }, second.sources);
+	const listed = (await w.assignments.list(as("mama", "parent"))).find((row) => row.private);
+	assert.deepEqual([listed.title, listed.grade], ["Breuken, versie twee", second.content.grade], "the list shows what was given");
 	assert.equal((await w.assignments.availableForLearner(w.ann))[0].title, "Breuken, versie twee");
 	const third = hashOn((await w.mama.get(`/geven/nakijken?${new URLSearchParams(state)}`)).body);
 	assert.equal((await w.mama.post("/geven", { ...state, versie: third, gelezen: "1" })).status, 303);

@@ -43,22 +43,17 @@ export async function handleChildren(req, url, { principal, audience, form, csrf
 		const page = (status, { error = "", removeError = "", name = child.displayName, year = child.schoolYear } = {}) => ({
 			status,
 			title: tr("Profiel van {0}", child.displayName),
-			body: `${childForm({ action: `/kinderen/${id}`, name, year, csrf, button: tr("Bewaren"), error })}<section class="card"><h2>${tr("Van mijn lijst halen")}</h2>${
+			body: `${
 				child.shared
-					? `<p>${tr("Ook een andere volwassene of een groep werkt met dit profiel. Vraag een beheerder van Breinhap om het te archiveren.")}</p>`
-					: `<p>${tr("Je kind ziet je missies dan niet meer. De naam en de voortgang worden gewist en het account van je kind wordt losgekoppeld. Dit kan niet ongedaan worden gemaakt.")}</p>${removeError ? `<p class="error" role="alert">${removeError}</p>` : ""}<form method="post" action="/kinderen/${id}/weg">${field("csrf", csrf)}<label class="option"><input type="checkbox" name="zeker" value="1" required> ${tr("Ja, haal {0} van mijn lijst", esc(child.displayName))}</label><button class="secondary">${tr("Van mijn lijst halen")}</button></form>`
-			}</section>${privacy()}${home()}`,
+					? `<section class="card"><p>${esc(child.displayName)} · ${YEAR(child.schoolYear)}</p><p>${tr("Ook een andere volwassene of een groep werkt met dit profiel. Vraag een beheerder van Breinhap om het te wijzigen of te archiveren.")}</p></section>`
+					: `${childForm({ action: `/kinderen/${id}`, name, year, csrf, button: tr("Bewaren"), error })}<section class="card"><h2>${tr("Van mijn lijst halen")}</h2><p>${tr("Je kind ziet je missies dan niet meer. De naam en de voortgang worden gewist en het account van je kind wordt losgekoppeld. Dit kan niet ongedaan worden gemaakt.")}</p>${removeError ? `<p class="error" role="alert">${removeError}</p>` : ""}<form method="post" action="/kinderen/${id}/weg">${field("csrf", csrf)}<label class="option"><input type="checkbox" name="zeker" value="1" required> ${tr("Ja, haal {0} van mijn lijst", esc(child.displayName))}</label><button class="secondary">${tr("Van mijn lijst halen")}</button></form></section>`
+			}${privacy()}${home()}`,
 		});
 		if (!form) return page(200);
 		if (action) {
 			if (form.get("zeker") !== "1") return page(422, { removeError: tr("Vink eerst aan dat je het zeker weet.") });
-			try {
-				await directory.archiveOwnChild(principal, id);
-				return done("verwijderd");
-			} catch (error) {
-				if (error?.code !== "shared") throw error;
-				return page(409);
-			}
+			await directory.archiveOwnChild(principal, id);
+			return done("verwijderd");
 		}
 		try {
 			await directory.updateOwnChild(principal, id, typed);
@@ -69,6 +64,7 @@ export async function handleChildren(req, url, { principal, audience, form, csrf
 		}
 	} catch (error) {
 		if (error?.code === "not_found") return missing;
+		if (error?.code === "shared") return { status: 409, title: tr("Niet toegestaan"), body: `<p>${tr("Ook een andere volwassene of een groep werkt met dit profiel. Vraag een beheerder van Breinhap om het te wijzigen of te archiveren.")}</p>${home()}` };
 		throw error;
 	}
 }

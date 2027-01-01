@@ -75,9 +75,12 @@ function whomPage({ audience, publication, targets, state, error = "" }) {
 function checkPage({ audience, publication, target, state, params, csrf, error = "", confirmed = false }) {
 	const back = address("/geven/voor", state);
 	const window = { notBefore: dayStart(state.vanaf), availableUntil: dayEnd(state.tot) };
-	const preview = previewPage(publication.object, params, {
+	// an own mission: the trial carries the version it started with, so a change made meanwhile is noticed
+	const trial = new URLSearchParams(params);
+	if (publication.hash) trial.set("versie", publication.hash);
+	const preview = previewPage(publication.object, trial, {
 		base: "/geven/nakijken",
-		keys: KEYS,
+		keys: [...KEYS, "versie"],
 		anchor: "voorbeeld",
 		banner: `<p class="muted">${tr("Je kunt ze hier uitproberen. Er wordt niets bewaard.")}</p>`,
 	});
@@ -87,6 +90,7 @@ function checkPage({ audience, publication, target, state, params, csrf, error =
 	return `${steps("nakijken", state)}<section class="card"><dl class="summary"><div><dt>${tr("Missie")}</dt><dd>${esc(publication.title)}</dd></div><div><dt>${tr("Voor")}</dt><dd>${esc(target.name)}</dd></div><div><dt>${tr("Periode")}</dt><dd>${periodText(window)}</dd></div></dl><form method="post" action="/geven">${field("csrf", csrf)}${KEYS.map((key) => field(key, state[key])).join("")}${own}<button>${tr("Missie geven")}</button></form><p>${link(back, tr("Iets wijzigen"))}</p></section><h2 id="voorbeeld">${audience.words.seen}</h2>${preview}`;
 }
 
+const STALE = () => tr("De missie is intussen gewijzigd. Lees ze hieronder opnieuw voor je ze geeft.");
 const TITLE = () => tr("Missie geven");
 
 export async function handleGive(req, url, { principal, audience, form, csrf, directory, assignments, content }) {
@@ -111,7 +115,7 @@ export async function handleGive(req, url, { principal, audience, form, csrf, di
 				} catch (error) {
 					const text = {
 						unconfirmed: tr("Vink aan dat je de hele missie gelezen hebt."),
-						stale: tr("De missie is intussen gewijzigd. Lees ze hieronder opnieuw voor je ze geeft."),
+						stale: STALE(),
 					}[error?.code];
 					if (!text || !target) throw error;
 					const publication = await assignments.privateMission(principal, state.eigen);
@@ -144,6 +148,10 @@ export async function handleGive(req, url, { principal, audience, form, csrf, di
 				? tr("De laatste dag moet op of na de eerste dag liggen.")
 				: "";
 		if (wrong) return { status: 422, title: TITLE(), body: whomPage({ audience, publication, targets, state, error: `<p class="error" role="alert">${wrong}</p>` }) };
+		// changed in another tab while trying it out: start over, without the old answers
+		const read = url.searchParams.get("versie");
+		if (publication.hash && read && read !== publication.hash)
+			return { status: 409, title: TITLE(), body: checkPage({ audience, publication, target, state, params: new URLSearchParams(Object.entries(state)), csrf, error: STALE() }) };
 		return { status: 200, title: TITLE(), body: checkPage({ audience, publication, target, state, params: url.searchParams, csrf }) };
 	} catch (error) {
 		switch (error?.code) {

@@ -229,7 +229,9 @@ export class AssignmentStore {
 				   a.revoked_at AS "revokedAt", a.version, p.private, p.learning_object_id AS "objectId",
 				   p.pack_hash AS "publicationHash",
 				   p.state AS "publicationState", p.pack_version AS "publicationVersion",
-				   p.revision, CASE WHEN p.private THEN p.pack #>> '{objects,0,title}' ELSE lo.title END AS title, lo.subject, lo.grade,
+				   p.revision, CASE WHEN p.private THEN p.pack #>> '{objects,0,title}' ELSE lo.title END AS title,
+				   CASE WHEN p.private THEN p.pack #>> '{objects,0,subject}' ELSE lo.subject END AS subject,
+				   CASE WHEN p.private THEN (p.pack #>> '{objects,0,grade}')::int ELSE lo.grade END AS grade,
 				   l.display_name AS "learnerName", g.name AS "groupName"
 				 FROM content_assignments a
 				 JOIN assignment_sources p
@@ -431,7 +433,7 @@ export class AssignmentStore {
 
 	/** The adult's own mission as it would be given now, with the hash that says which version this is. */
 	async privateMission(p, objectId, db = this.pool, lock = false) {
-		await this.directory.require(p, "content.give_private", "assignment.read");
+		await this.directory.require(p, "content.give_private", "assignment.read", db);
 		if (typeof objectId !== "string" || !OBJECT_ID.test(objectId)) fail("not_found");
 		const { rows } = await db.query(
 			`SELECT lo.id AS "objectId", lo.title, lo.subject, lo.grade, d.content
