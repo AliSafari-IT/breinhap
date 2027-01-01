@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { parse } from "acorn";
 import { localeOf, languageSelector } from "../src/account/i18n.mjs";
 import { adminDirectoryPage, learnersPage } from "../src/directory-pages.mjs";
 import { editorPage, messageOf, SUBJECTS } from "../src/library.mjs";
@@ -109,4 +110,42 @@ test("editor's saving feedback uses server-selected copy and never a translated 
 	runInNewContext(js, { document: { documentElement: { dataset: { saving: "Enregistrement…" } }, getElementById: () => null, querySelector: () => form }, window: { addEventListener() {} } });
 	submit({ preventDefault() { assert.fail("first submit must proceed"); } });
 	assert.equal(button.textContent, "Enregistrement…");
+});
+
+test("every fixed text on the workspace pages has a translation", async () => {
+	const src = new URL("../src/", import.meta.url);
+	const missing = new Set();
+	const check = (text, at) => {
+		const key = text.trim().replace(/\s+/g, " ");
+		if (/\p{L}{2}/u.test(key.replace(/\{\d+\}/g, "")) && !Object.hasOwn(MESSAGES, key)) missing.add(`${at}: ${key}`);
+	};
+	const visit = (node, file) => {
+		if (!node || typeof node !== "object") return;
+		if (Array.isArray(node)) return node.forEach((child) => visit(child, file));
+		const at = `${file}:${node.loc?.start.line}`;
+		if (node.type === "TaggedTemplateExpression") {
+			const parts = node.quasi.quasis.map((part) => part.value.cooked);
+			if (node.tag.name === "tr") check(parts.reduce((out, part, i) => `${out}{${i - 1}}${part}`), at);
+			if (node.tag.name === "ui")
+				// numbered per text, as ui() does
+				for (const part of parts.join("\uE000").match(/<[^>]*>|[^<]+/g) ?? []) {
+					const numbered = (text) => { let n = 0; return text.replace(/\uE000/g, () => `{${n++}}`); };
+					if (!part.startsWith("<")) check(numbered(part), at);
+					else for (const [, text] of part.matchAll(/(?:aria-label|title|placeholder|label|alt)="([^"]*)"/g)) check(numbered(text), at);
+				}
+		}
+		if (node.type === "CallExpression" && node.callee.name === "tr") {
+			const [message] = node.arguments;
+			for (const value of message?.type === "ConditionalExpression" ? [message.consequent, message.alternate] : [message])
+				if (value?.type === "Literal") check(value.value, at);
+		}
+		// ["Label", "tone"] pairs, and the errors of the practice-pack form, reach tr() as variables
+		if (node.type === "ArrayExpression" && node.elements.length === 2 && ["ok", "pending", "draft"].includes(node.elements[1]?.value)) check(String(node.elements[0].value), at);
+		if (file === "practice/authoring.mjs" && node.type === "AssignmentExpression" && node.left.object?.name === "errors" && node.right.type === "Literal") check(node.right.value, at);
+		for (const [key, child] of Object.entries(node)) if (key !== "loc") visit(child, file);
+	};
+	const files = (await readdir(src, { recursive: true })).filter((file) => file.endsWith(".mjs") && !/^(?:vendor|learner|account)\//.test(file) && file !== "workspace-messages.mjs");
+	assert.ok(files.includes("packs-page.mjs"));
+	for (const file of files) visit(parse(await readFile(new URL(file, src), "utf8"), { ecmaVersion: "latest", sourceType: "module", locations: true }), file);
+	assert.deepEqual([...missing], []);
 });
