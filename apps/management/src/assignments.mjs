@@ -435,6 +435,13 @@ export class AssignmentStore {
 	async privateMission(p, objectId, db = this.pool, lock = false) {
 		await this.directory.require(p, "content.give_private", "assignment.read", db);
 		if (typeof objectId !== "string" || !OBJECT_ID.test(objectId)) fail("not_found");
+		// the draft first and then the object, the same order as saving and archiving
+		if (lock)
+			await db.query(
+				`SELECT 1 FROM learning_object_drafts d JOIN learning_objects lo ON lo.workspace_id = d.workspace_id AND lo.id = d.learning_object_id
+				 WHERE d.workspace_id = $1 AND d.learning_object_id = $2 AND lo.owner_sub = $3 FOR UPDATE OF d`,
+				[this.workspace, objectId, p.sub],
+			);
 		const { rows } = await db.query(
 			`SELECT lo.id AS "objectId", lo.title, lo.subject, lo.grade, d.content
 			 FROM learning_objects lo
