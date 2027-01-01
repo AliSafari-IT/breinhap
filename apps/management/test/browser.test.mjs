@@ -250,6 +250,17 @@ test("browser: adult registration, approval, step-up, logout and the website nav
 		await adult.locator('[name="consent"]').check();
 		await adult.locator('form[action="/registreren"] button[type="submit"]').click();
 		await adult.getByRole("heading", { name: "Je aanvraag is in behandeling" }).waitFor();
+		// breinhap#153: a visible sign-out at the bottom of the waiting page; the request stays saved
+		for (const width of [320, 390, 1280]) {
+			await adult.setViewportSize({ width, height: 800 });
+			assert.equal(await adult.locator(".auth-actions button").count(), 2);
+			assert.ok(await adult.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no overflow at ${width}px`);
+		}
+		await adult.locator(".auth-actions").getByRole("button", { name: "Afmelden", exact: true }).click();
+		await adult.waitForURL(`${ORIGIN}/login?logged-out=1`);
+		await login(adult, "adult@example.test");
+		await adult.waitForURL(`${ORIGIN}/registreren`);
+		await adult.getByRole("heading", { name: "Je aanvraag is in behandeling" }).waitFor();
 		await adult.goto("https://breinhap.com/");
 		// breinhap#24 (S4): signed in but not (yet) approved: the account menu without the management entry
 		await adult.locator('[data-account="menu"]').waitFor();

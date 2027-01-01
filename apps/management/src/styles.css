@@ -452,6 +452,16 @@ fieldset.role-cards label.role-card {
 	margin-top: 1rem;
 	text-align: center;
 }
+/* the buttons under the waiting page, side by side where they fit (#153) */
+.auth-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+	margin-top: 1.25rem;
+}
+.auth-actions form {
+	margin: 0;
+}
 button.link {
 	background: none;
 	color: var(--accent);

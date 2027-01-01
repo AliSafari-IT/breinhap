@@ -292,6 +292,21 @@ test("minimal rejection tombstones expire in 30 days; pending role changes reset
 	assert.equal(await store.roleRequest("person"), null);
 });
 
+test("the waiting page shows a sign-out button next to withdraw in every language (#153)", async () => {
+	const { pendingPage } = await import("../src/account/pages.mjs");
+	for (const [lang, withdraw, signout] of [
+		["nl", "Aanvraag intrekken", "Afmelden"],
+		["fr", "Retirer la demande", "Se déconnecter"],
+		["en", "Withdraw request", "Sign out"],
+		["de", "Antrag zurückziehen", "Abmelden"],
+	]) {
+		const page = pendingPage(lang, { csrf: "token", email: "a@example.test", request: { role: "breinhap.parent", at: Date.UTC(2026, 6, 8, 12) } });
+		const actions = page.match(/<div class="auth-actions">(.*?)<\/div>/s)?.[1] ?? "";
+		assert.ok(actions.includes(withdraw), `${lang}: withdraw`);
+		assert.match(actions, new RegExp(`<form method="post" action="/afmelden"><input type="hidden" name="csrf" value="token"><button type="submit" class="secondary">${signout}</button></form>`), lang);
+	}
+});
+
 test("decision snapshots refuse edited requests and pending timestamps use Brussels time", async () => {
 	const { pendingPage } = await import("../src/account/pages.mjs");
 	const page = pendingPage("nl", { csrf: "token", email: "a@example.test", request: { role: "breinhap.parent", at: Date.UTC(2026, 6, 8, 12) }, checked: true, now: Date.UTC(2026, 10, 8, 12) });
