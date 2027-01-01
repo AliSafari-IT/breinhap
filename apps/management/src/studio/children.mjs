@@ -19,7 +19,7 @@ export async function handleChildren(req, url, { principal, audience, form, csrf
 	const missing = { status: 404, title: tr("Niet gevonden"), body: `<p>${tr("Dit kind staat niet (meer) op je lijst, of een beheerder maakte het profiel. Dan kan alleen een beheerder het wijzigen.")}</p>${home()}` };
 	if (!audience.addsLearners) return { status: 404, title: tr("Niet gevonden"), body: `<p>${link("/", tr("Naar het begin"))}</p>` };
 	const typed = { displayName: form?.get("naam") ?? "", schoolYear: form?.get("jaar") ?? "" };
-	const wrong = tr("Vul een naam van 1 tot 40 tekens in, zonder < of >, en kies een jaar.").replace("<", "&lt;").replace(">", "&gt;");
+	const wrong = esc(tr("Vul een naam van 1 tot 40 tekens in, zonder < of >, en kies een jaar."));
 	const done = (what) => ({ status: 303, headers: { Location: `/?${what}=1` }, body: "" });
 
 	if (url.pathname === "/kinderen/nieuw") {
