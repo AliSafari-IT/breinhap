@@ -35,6 +35,7 @@ before(async () => {
 	const url = new URL(process.env.POSTGRES_TEST_URL);
 	url.pathname = `/${database}`;
 	pool = new pg.Pool({ connectionString: url.toString(), max: 6 });
+	pool.on("error", () => {}); // idle connections end when the test database is dropped
 	await migrate(pool);
 });
 after(async () => {
