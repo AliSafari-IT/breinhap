@@ -4241,5 +4241,869 @@ export const MESSAGES = {
 		"en": "Finished",
 		"fr": "Terminé",
 		"de": "Fertig"
+	},
+	"{0} · revisie {1} (packversie {2})": {
+		"nl": "{0} · revisie {1} (packversie {2})",
+		"en": "{0} · revision {1} (pack version {2})",
+		"fr": "{0} · révision {1} (version du paquet {2})",
+		"de": "{0} · Revision {1} (Paketversion {2})"
+	},
+	"vanaf {0}": {
+		"nl": "vanaf {0}",
+		"en": "from {0}",
+		"fr": "à partir du {0}",
+		"de": "ab {0}"
+	},
+	"tot en met {0}": {
+		"nl": "tot en met {0}",
+		"en": "up to and including {0}",
+		"fr": "jusqu’au {0} inclus",
+		"de": "bis einschließlich {0}"
+	},
+	"jaar {0}": {
+		"nl": "jaar {0}",
+		"en": "year {0}",
+		"fr": "année {0}",
+		"de": "Jahr {0}"
+	},
+	"Ingetrokken op {0}.": {
+		"nl": "Ingetrokken op {0}.",
+		"en": "Withdrawn on {0}.",
+		"fr": "Retiré le {0}.",
+		"de": "Zurückgezogen am {0}."
+	},
+	"Een leerlingprofiel bevat alleen een voornaam of bijnaam en het jaar. Vul nooit een diagnose of andere gevoelige gegevens in.": {
+		"nl": "Een leerlingprofiel bevat alleen een voornaam of bijnaam en het jaar. Vul nooit een diagnose of andere gevoelige gegevens in.",
+		"en": "A student profile contains only a first name or nickname and the school year. Never enter a diagnosis or other sensitive information.",
+		"fr": "Un profil d’élève contient uniquement un prénom ou un surnom et l’année. N’indiquez jamais de diagnostic ni d’autres données sensibles.",
+		"de": "Ein Schülerprofil enthält nur einen Vornamen oder Spitznamen und das Schuljahr. Geben Sie niemals eine Diagnose oder andere sensible Daten ein."
+	},
+	"Een leerling heeft nog geen eigen account. Met een": {
+		"nl": "Een leerling heeft nog geen eigen account. Met een",
+		"en": "A student does not have their own account yet. With a",
+		"fr": "Un élève n’a pas encore son propre compte. Avec un",
+		"de": "Ein Schüler hat noch kein eigenes Konto. Mit einem"
+	},
+	"koppelcode": {
+		"nl": "koppelcode",
+		"en": "link code",
+		"fr": "code de liaison",
+		"de": "Verknüpfungscode"
+	},
+	"koppelt de leerling zelf zijn account (aangemaakt op breinhap.com) aan zijn profiel: hij ziet dan de opdrachten die aan hem zijn toegewezen. Je geeft de code één keer door, ze werkt 14 dagen en maar één keer.": {
+		"nl": "koppelt de leerling zelf zijn account (aangemaakt op breinhap.com) aan zijn profiel: hij ziet dan de opdrachten die aan hem zijn toegewezen. Je geeft de code één keer door, ze werkt 14 dagen en maar één keer.",
+		"en": "students link their own account (created on breinhap.com) to their profile: they then see the assignments given to them. You pass on the code once; it works for 14 days and only once.",
+		"fr": "l’élève relie lui-même son compte (créé sur breinhap.com) à son profil : il voit alors les devoirs qui lui sont attribués. Vous transmettez le code une seule fois ; il est valable 14 jours et ne sert qu’une fois.",
+		"de": "verknüpft der Schüler sein Konto (erstellt auf breinhap.com) selbst mit seinem Profil: Er sieht dann die ihm zugewiesenen Aufgaben. Sie geben den Code einmal weiter; er gilt 14 Tage und funktioniert nur einmal."
+	},
+	"Oefenpakketten": {
+		"nl": "Oefenpakketten",
+		"en": "Practice packs",
+		"fr": "Paquets d’exercices",
+		"de": "Übungspakete"
+	},
+	"Oefenpakketten zijn nog niet ingericht op deze server.": {
+		"nl": "Oefenpakketten zijn nog niet ingericht op deze server.",
+		"en": "Practice packs have not been configured on this server yet.",
+		"fr": "Les paquets d’exercices ne sont pas encore configurés sur ce serveur.",
+		"de": "Übungspakete sind auf diesem Server noch nicht eingerichtet."
+	},
+	"Dit oefenpakket bestaat niet of is niet van jou.": {
+		"nl": "Dit oefenpakket bestaat niet of is niet van jou.",
+		"en": "This practice pack does not exist or does not belong to you.",
+		"fr": "Ce paquet d’exercices n’existe pas ou ne vous appartient pas.",
+		"de": "Dieses Übungspaket existiert nicht oder gehört Ihnen nicht."
+	},
+	"Naar je oefenpakketten": {
+		"nl": "Naar je oefenpakketten",
+		"en": "Go to your practice packs",
+		"fr": "Vers vos paquets d’exercices",
+		"de": "Zu Ihren Übungspaketen"
+	},
+	"Te veel oefenpakketten": {
+		"nl": "Te veel oefenpakketten",
+		"en": "Too many practice packs",
+		"fr": "Trop de paquets d’exercices",
+		"de": "Zu viele Übungspakete"
+	},
+	"Je hebt het maximum van 100 oefenpakketten bereikt. Archiveer er eerst een.": {
+		"nl": "Je hebt het maximum van 100 oefenpakketten bereikt. Archiveer er eerst een.",
+		"en": "You have reached the maximum of 100 practice packs. Archive one first.",
+		"fr": "Vous avez atteint le maximum de 100 paquets d’exercices. Archivez-en d’abord un.",
+		"de": "Sie haben das Maximum von 100 Übungspaketen erreicht. Archivieren Sie zuerst eines."
+	},
+	"Er is al een link": {
+		"nl": "Er is al een link",
+		"en": "There is already a link",
+		"fr": "Il existe déjà un lien",
+		"de": "Es gibt bereits einen Link"
+	},
+	"Dit pakket heeft al een actieve link. Gebruik “Nieuwe link maken” bij die link als je een nieuwe wilt.": {
+		"nl": "Dit pakket heeft al een actieve link. Gebruik “Nieuwe link maken” bij die link als je een nieuwe wilt.",
+		"en": "This pack already has an active link. Use “Create new link” next to that link if you want a new one.",
+		"fr": "Ce paquet a déjà un lien actif. Utilisez « Créer un nouveau lien » à côté de ce lien si vous en voulez un nouveau.",
+		"de": "Dieses Paket hat bereits einen aktiven Link. Verwenden Sie „Neuen Link erstellen“ bei diesem Link, wenn Sie einen neuen möchten."
+	},
+	"Naar de links": {
+		"nl": "Naar de links",
+		"en": "Go to the links",
+		"fr": "Vers les liens",
+		"de": "Zu den Links"
+	},
+	"Niet meer beschikbaar": {
+		"nl": "Niet meer beschikbaar",
+		"en": "No longer available",
+		"fr": "N’est plus disponible",
+		"de": "Nicht mehr verfügbar"
+	},
+	"Je toegang of een bron van dit pakket is niet meer geldig (ingetrokken, vervangen of niet meer gepubliceerd). Er is niets gedeeld.": {
+		"nl": "Je toegang of een bron van dit pakket is niet meer geldig (ingetrokken, vervangen of niet meer gepubliceerd). Er is niets gedeeld.",
+		"en": "Your access or a source of this pack is no longer valid (withdrawn, replaced or no longer published). Nothing has been shared.",
+		"fr": "Votre accès ou une source de ce paquet n’est plus valable (retiré, remplacé ou plus publié). Rien n’a été partagé.",
+		"de": "Ihr Zugang oder eine Quelle dieses Pakets ist nicht mehr gültig (zurückgezogen, ersetzt oder nicht mehr veröffentlicht). Es wurde nichts geteilt."
+	},
+	"Verouderd": {
+		"nl": "Verouderd",
+		"en": "Out of date",
+		"fr": "Obsolète",
+		"de": "Veraltet"
+	},
+	"Het pakket is intussen gewijzigd. Open het opnieuw en probeer nog eens.": {
+		"nl": "Het pakket is intussen gewijzigd. Open het opnieuw en probeer nog eens.",
+		"en": "The pack has changed in the meantime. Open it again and try once more.",
+		"fr": "Le paquet a été modifié entre-temps. Rouvrez-le et réessayez.",
+		"de": "Das Paket wurde inzwischen geändert. Öffnen Sie es erneut und versuchen Sie es noch einmal."
+	},
+	"Ongeldig": {
+		"nl": "Ongeldig",
+		"en": "Invalid",
+		"fr": "Non valide",
+		"de": "Ungültig"
+	},
+	"Deze aanvraag klopt niet (bijvoorbeeld de geldigheid of de startdatum).": {
+		"nl": "Deze aanvraag klopt niet (bijvoorbeeld de geldigheid of de startdatum).",
+		"en": "This request is not valid (for example, the validity period or the start date).",
+		"fr": "Cette demande n’est pas correcte (par exemple la durée de validité ou la date de début).",
+		"de": "Diese Anfrage ist nicht korrekt (zum Beispiel die Gültigkeit oder das Startdatum)."
+	},
+	"Een bron van dit pakket is niet meer beschikbaar of gebruikt een onbekende schemaversie. Kies de missies opnieuw.": {
+		"nl": "Een bron van dit pakket is niet meer beschikbaar of gebruikt een onbekende schemaversie. Kies de missies opnieuw.",
+		"en": "A source of this pack is no longer available or uses an unknown schema version. Choose the missions again.",
+		"fr": "Une source de ce paquet n’est plus disponible ou utilise une version de schéma inconnue. Choisissez à nouveau les missions.",
+		"de": "Eine Quelle dieses Pakets ist nicht mehr verfügbar oder verwendet eine unbekannte Schemaversion. Wählen Sie die Missionen erneut aus."
+	},
+	"Het oefenpakket is gearchiveerd.": {
+		"nl": "Het oefenpakket is gearchiveerd.",
+		"en": "The practice pack has been archived.",
+		"fr": "Le paquet d’exercices a été archivé.",
+		"de": "Das Übungspaket wurde archiviert."
+	},
+	"Nieuw oefenpakket": {
+		"nl": "Nieuw oefenpakket",
+		"en": "New practice pack",
+		"fr": "Nouveau paquet d’exercices",
+		"de": "Neues Übungspaket"
+	},
+	"Bevestig het verwijderen": {
+		"nl": "Bevestig het verwijderen",
+		"en": "Confirm deletion",
+		"fr": "Confirmez la suppression",
+		"de": "Löschen bestätigen"
+	},
+	"Vink aan dat je wilt verwijderen. Er is niets verwijderd.": {
+		"nl": "Vink aan dat je wilt verwijderen. Er is niets verwijderd.",
+		"en": "Tick the box to confirm that you want to delete. Nothing has been deleted.",
+		"fr": "Cochez la case pour confirmer la suppression. Rien n’a été supprimé.",
+		"de": "Setzen Sie das Häkchen, um das Löschen zu bestätigen. Es wurde nichts gelöscht."
+	},
+	"Poging": {
+		"nl": "Poging",
+		"en": "Attempt",
+		"fr": "Tentative",
+		"de": "Versuch"
+	},
+	"Resultaten": {
+		"nl": "Resultaten",
+		"en": "Results",
+		"fr": "Résultats",
+		"de": "Ergebnisse"
+	},
+	"Verwijderd: {0}.": {
+		"nl": "Verwijderd: {0}.",
+		"en": "Deleted: {0}.",
+		"fr": "Supprimé : {0}.",
+		"de": "Gelöscht: {0}."
+	},
+	"Versie {0} is vastgelegd.": {
+		"nl": "Versie {0} is vastgelegd.",
+		"en": "Version {0} has been frozen.",
+		"fr": "La version {0} a été figée.",
+		"de": "Version {0} wurde festgehalten."
+	},
+	"De link is ingetrokken.": {
+		"nl": "De link is ingetrokken.",
+		"en": "The link has been withdrawn.",
+		"fr": "Le lien a été retiré.",
+		"de": "Der Link wurde zurückgezogen."
+	},
+	"Delen: {0}": {
+		"nl": "Delen: {0}",
+		"en": "Share: {0}",
+		"fr": "Partager : {0}",
+		"de": "Teilen: {0}"
+	},
+	"Link al gemaakt": {
+		"nl": "Link al gemaakt",
+		"en": "Link already created",
+		"fr": "Lien déjà créé",
+		"de": "Link bereits erstellt"
+	},
+	"Deze aanvraag was al verwerkt. Om veiligheidsredenen is de link niet terug te halen. Maak een nieuwe link als je hem kwijt bent.": {
+		"nl": "Deze aanvraag was al verwerkt. Om veiligheidsredenen is de link niet terug te halen. Maak een nieuwe link als je hem kwijt bent.",
+		"en": "This request had already been processed. For security reasons, the link cannot be shown again. Create a new link if you have lost it.",
+		"fr": "Cette demande avait déjà été traitée. Pour des raisons de sécurité, le lien ne peut pas être récupéré. Créez un nouveau lien si vous l’avez perdu.",
+		"de": "Diese Anfrage wurde bereits verarbeitet. Aus Sicherheitsgründen kann der Link nicht erneut angezeigt werden. Erstellen Sie einen neuen Link, wenn Sie ihn verloren haben."
+	},
+	"Link gemaakt": {
+		"nl": "Link gemaakt",
+		"en": "Link created",
+		"fr": "Lien créé",
+		"de": "Link erstellt"
+	},
+	"het oefenpakket": {
+		"nl": "het oefenpakket",
+		"en": "the practice pack",
+		"fr": "le paquet d’exercices",
+		"de": "dem Übungspaket"
+	},
+	"Terug naar het oefenpakket": {
+		"nl": "Terug naar het oefenpakket",
+		"en": "Back to the practice pack",
+		"fr": "Retour au paquet d’exercices",
+		"de": "Zurück zum Übungspaket"
+	},
+	"Iemand anders (of een ander tabblad) heeft dit oefenpakket intussen opgeslagen (nu versie {0}).": {
+		"nl": "Iemand anders (of een ander tabblad) heeft dit oefenpakket intussen opgeslagen (nu versie {0}).",
+		"en": "Someone else (or another tab) has saved this practice pack (now version {0}).",
+		"fr": "Une autre personne (ou un autre onglet) a enregistré ce paquet d’exercices (version actuelle : {0}).",
+		"de": "Eine andere Person (oder ein anderer Tab) hat dieses Übungspaket inzwischen gespeichert (jetzt Version {0})."
+	},
+	"om te vergelijken. Klik daarna op Opslaan om jouw versie over de nieuwste te bewaren.": {
+		"nl": "om te vergelijken. Klik daarna op Opslaan om jouw versie over de nieuwste te bewaren.",
+		"en": "to compare. Then click Save to replace the latest version with your version.",
+		"fr": "pour comparer. Cliquez ensuite sur Enregistrer pour remplacer la dernière version par la vôtre.",
+		"de": "zum Vergleich. Klicken Sie anschließend auf Speichern, um die neueste Version durch Ihre Version zu ersetzen."
+	},
+	"Dit is een kopie. Er zijn geen links, pogingen of publicaties meegekomen.": {
+		"nl": "Dit is een kopie. Er zijn geen links, pogingen of publicaties meegekomen.",
+		"en": "This is a copy. No links, attempts or publications were copied with it.",
+		"fr": "Ceci est une copie. Aucun lien, aucune tentative ni aucune publication n’a été repris.",
+		"de": "Dies ist eine Kopie. Links, Versuche und Veröffentlichungen wurden nicht übernommen."
+	},
+	"Revisie {0} · {1} · {2}{3} ·": {
+		"nl": "Revisie {0} · {1} · {2}{3} ·",
+		"en": "Revision {0} · {1} · {2}{3} ·",
+		"fr": "Révision {0} · {1} · {2}{3} ·",
+		"de": "Revision {0} · {1} · {2}{3} ·"
+	},
+	"Toets": {
+		"nl": "Toets",
+		"en": "Test",
+		"fr": "Test",
+		"de": "Test"
+	},
+	"Oefenen": {
+		"nl": "Oefenen",
+		"en": "Practice",
+		"fr": "Exercice",
+		"de": "Üben"
+	},
+	"Jouw oefenpakketten": {
+		"nl": "Jouw oefenpakketten",
+		"en": "Your practice packs",
+		"fr": "Vos paquets d’exercices",
+		"de": "Ihre Übungspakete"
+	},
+	"Geen oefenpakketten gevonden.": {
+		"nl": "Geen oefenpakketten gevonden.",
+		"en": "No practice packs found.",
+		"fr": "Aucun paquet d’exercices trouvé.",
+		"de": "Keine Übungspakete gefunden."
+	},
+	"Kies eerst een missie en sla op; daarna kun je hier vragen uit dezelfde leerobjecten toevoegen.": {
+		"nl": "Kies eerst een missie en sla op; daarna kun je hier vragen uit dezelfde leerobjecten toevoegen.",
+		"en": "First choose a mission and save; then you can add questions from the same learning objects here.",
+		"fr": "Choisissez d’abord une mission et enregistrez ; vous pourrez ensuite ajouter ici des questions des mêmes objets pédagogiques.",
+		"de": "Wählen Sie zuerst eine Mission und speichern Sie; danach können Sie hier Fragen aus denselben Lernobjekten hinzufügen."
+	},
+	"Extra vragen (hoogstens 6)": {
+		"nl": "Extra vragen (hoogstens 6)",
+		"en": "Extra questions (at most 6)",
+		"fr": "Questions supplémentaires (6 au maximum)",
+		"de": "Zusätzliche Fragen (höchstens 6)"
+	},
+	"Missie 1 (verplicht)": {
+		"nl": "Missie 1 (verplicht)",
+		"en": "Mission 1 (required)",
+		"fr": "Mission 1 (obligatoire)",
+		"de": "Mission 1 (erforderlich)"
+	},
+	"Missie {0} (optioneel)": {
+		"nl": "Missie {0} (optioneel)",
+		"en": "Mission {0} (optional)",
+		"fr": "Mission {0} (facultative)",
+		"de": "Mission {0} (optional)"
+	},
+	"— geen —": {
+		"nl": "— geen —",
+		"en": "— none —",
+		"fr": "— aucune —",
+		"de": "— keine —"
+	},
+	"{0} (revisie {1})": {
+		"nl": "{0} (revisie {1})",
+		"en": "{0} (revision {1})",
+		"fr": "{0} (révision {1})",
+		"de": "{0} (Revision {1})"
+	},
+	"Er is een nieuwere revisie ({0}); sla het pakket op om die te gebruiken.": {
+		"nl": "Er is een nieuwere revisie ({0}); sla het pakket op om die te gebruiken.",
+		"en": "There is a newer revision ({0}); save the pack to use it.",
+		"fr": "Il existe une révision plus récente ({0}) ; enregistrez le paquet pour l’utiliser.",
+		"de": "Es gibt eine neuere Revision ({0}); speichern Sie das Paket, um sie zu verwenden."
+	},
+	"Alle bronnen zijn gepubliceerd. Een pakket vastleggen en delen komt in een volgende stap.": {
+		"nl": "Alle bronnen zijn gepubliceerd. Een pakket vastleggen en delen komt in een volgende stap.",
+		"en": "All sources are published. Freezing and sharing a pack comes in a next step.",
+		"fr": "Toutes les sources sont publiées. Figer et partager un paquet se fait à l’étape suivante.",
+		"de": "Alle Quellen sind veröffentlicht. Das Festhalten und Teilen eines Pakets folgt in einem nächsten Schritt."
+	},
+	"Delen is uitgeschakeld tot elke bron onafhankelijk is nagekeken én gepubliceerd. Je kunt het pakket wel bewerken en bekijken als voorbeeld.": {
+		"nl": "Delen is uitgeschakeld tot elke bron onafhankelijk is nagekeken én gepubliceerd. Je kunt het pakket wel bewerken en bekijken als voorbeeld.",
+		"en": "Sharing is off until every source has been independently reviewed and published. You can still edit and preview the pack.",
+		"fr": "Le partage est désactivé tant que chaque source n’a pas été relue de façon indépendante et publiée. Vous pouvez toutefois modifier le paquet et en voir l’aperçu.",
+		"de": "Das Teilen ist deaktiviert, bis jede Quelle unabhängig geprüft und veröffentlicht ist. Sie können das Paket trotzdem bearbeiten und in der Vorschau ansehen."
+	},
+	"Bronnen en delen": {
+		"nl": "Bronnen en delen",
+		"en": "Sources and sharing",
+		"fr": "Sources et partage",
+		"de": "Quellen und Teilen"
+	},
+	"Voorbeeld bekijken": {
+		"nl": "Voorbeeld bekijken",
+		"en": "Preview",
+		"fr": "Voir l’aperçu",
+		"de": "Vorschau ansehen"
+	},
+	"Delen en links": {
+		"nl": "Delen en links",
+		"en": "Sharing and links",
+		"fr": "Partage et liens",
+		"de": "Teilen und Links"
+	},
+	"Beschrijving": {
+		"nl": "Beschrijving",
+		"en": "Description",
+		"fr": "Description",
+		"de": "Beschreibung"
+	},
+	"Instructies voor de leerling": {
+		"nl": "Instructies voor de leerling",
+		"en": "Instructions for the student",
+		"fr": "Instructions pour l’élève",
+		"de": "Anweisungen für den Schüler"
+	},
+	"Gewone tekst, hoogstens 500 tekens.": {
+		"nl": "Gewone tekst, hoogstens 500 tekens.",
+		"en": "Plain text, at most 500 characters.",
+		"fr": "Texte simple, 500 caractères au maximum.",
+		"de": "Einfacher Text, höchstens 500 Zeichen."
+	},
+	"Taal van de inhoud": {
+		"nl": "Taal van de inhoud",
+		"en": "Content language",
+		"fr": "Langue du contenu",
+		"de": "Sprache des Inhalts"
+	},
+	"De taal waarin de leerling de inhoud leest. Er wordt niets automatisch vertaald.": {
+		"nl": "De taal waarin de leerling de inhoud leest. Er wordt niets automatisch vertaald.",
+		"en": "The language in which the student reads the content. Nothing is translated automatically.",
+		"fr": "La langue dans laquelle l’élève lit le contenu. Rien n’est traduit automatiquement.",
+		"de": "Die Sprache, in der der Schüler den Inhalt liest. Es wird nichts automatisch übersetzt."
+	},
+	"Oefenen: meteen feedback": {
+		"nl": "Oefenen: meteen feedback",
+		"en": "Practice: immediate feedback",
+		"fr": "Exercice : retour immédiat",
+		"de": "Üben: sofortige Rückmeldung"
+	},
+	"Toets: feedback na afloop": {
+		"nl": "Toets: feedback na afloop",
+		"en": "Test: feedback at the end",
+		"fr": "Test : retour à la fin",
+		"de": "Test: Rückmeldung am Ende"
+	},
+	"Standaard geldigheid van een link (dagen)": {
+		"nl": "Standaard geldigheid van een link (dagen)",
+		"en": "Default validity of a link (days)",
+		"fr": "Validité par défaut d’un lien (jours)",
+		"de": "Standardgültigkeit eines Links (Tage)"
+	},
+	"Geldt alleen voor links die je later maakt. Eén poging per link.": {
+		"nl": "Geldt alleen voor links die je later maakt. Eén poging per link.",
+		"en": "Applies only to links you create later. One attempt per link.",
+		"fr": "S’applique uniquement aux liens que vous créerez plus tard. Une tentative par lien.",
+		"de": "Gilt nur für Links, die Sie später erstellen. Ein Versuch pro Link."
+	},
+	"Leg de huidige inhoud van dit pakket vast als een nieuwe, onveranderlijke versie. Latere wijzigingen aan het pakket of de bronnen veranderen een vastgelegde versie nooit.": {
+		"nl": "Leg de huidige inhoud van dit pakket vast als een nieuwe, onveranderlijke versie. Latere wijzigingen aan het pakket of de bronnen veranderen een vastgelegde versie nooit.",
+		"en": "Freeze the current content of this pack as a new version that cannot change. Later changes to the pack or its sources never change a frozen version.",
+		"fr": "Figez le contenu actuel de ce paquet dans une nouvelle version immuable. Les modifications ultérieures du paquet ou des sources ne changent jamais une version figée.",
+		"de": "Halten Sie den aktuellen Inhalt dieses Pakets als neue, unveränderliche Version fest. Spätere Änderungen am Paket oder an den Quellen ändern eine festgehaltene Version nie."
+	},
+	"Nieuwe versie vastleggen": {
+		"nl": "Nieuwe versie vastleggen",
+		"en": "Freeze new version",
+		"fr": "Figer une nouvelle version",
+		"de": "Neue Version festhalten"
+	},
+	"Vastleggen en delen kan pas als elke bron onafhankelijk is nagekeken én gepubliceerd.": {
+		"nl": "Vastleggen en delen kan pas als elke bron onafhankelijk is nagekeken én gepubliceerd.",
+		"en": "You can only freeze and share once every source has been independently reviewed and published.",
+		"fr": "Figer et partager n’est possible qu’une fois chaque source relue de façon indépendante et publiée.",
+		"de": "Festhalten und Teilen ist erst möglich, wenn jede Quelle unabhängig geprüft und veröffentlicht ist."
+	},
+	"Bekijk de status van de bronnen": {
+		"nl": "Bekijk de status van de bronnen",
+		"en": "View the status of the sources",
+		"fr": "Voir l’état des sources",
+		"de": "Status der Quellen ansehen"
+	},
+	"Vastgelegde versies": {
+		"nl": "Vastgelegde versies",
+		"en": "Frozen versions",
+		"fr": "Versions figées",
+		"de": "Festgehaltene Versionen"
+	},
+	"Versie": {
+		"nl": "Versie",
+		"en": "Version",
+		"fr": "Version",
+		"de": "Version"
+	},
+	"Vastgelegd": {
+		"nl": "Vastgelegd",
+		"en": "Frozen",
+		"fr": "Figée",
+		"de": "Festgehalten"
+	},
+	"Er is nog geen versie vastgelegd.": {
+		"nl": "Er is nog geen versie vastgelegd.",
+		"en": "No version has been frozen yet.",
+		"fr": "Aucune version n’a encore été figée.",
+		"de": "Es wurde noch keine Version festgehalten."
+	},
+	"Geldig voor (dagen)": {
+		"nl": "Geldig voor (dagen)",
+		"en": "Valid for (days)",
+		"fr": "Valable pendant (jours)",
+		"de": "Gültig für (Tage)"
+	},
+	"Pas beschikbaar vanaf (optioneel)": {
+		"nl": "Pas beschikbaar vanaf (optioneel)",
+		"en": "Available from (optional)",
+		"fr": "Disponible à partir du (facultatif)",
+		"de": "Verfügbar ab (optional)"
+	},
+	"De link werkt voor één leerling en één poging. De link wordt maar één keer getoond.": {
+		"nl": "De link werkt voor één leerling en één poging. De link wordt maar één keer getoond.",
+		"en": "The link works for one student and one attempt. The link is shown only once.",
+		"fr": "Le lien fonctionne pour un seul élève et une seule tentative. Il n’est affiché qu’une seule fois.",
+		"de": "Der Link gilt für einen Schüler und einen Versuch. Der Link wird nur einmal angezeigt."
+	},
+	"Link maken voor versie {0}": {
+		"nl": "Link maken voor versie {0}",
+		"en": "Create link for version {0}",
+		"fr": "Créer un lien pour la version {0}",
+		"de": "Link für Version {0} erstellen"
+	},
+	"Er is al een actieve link. Maak een nieuwe link met “Nieuwe link maken” bij die link; de oude link stopt dan meteen.": {
+		"nl": "Er is al een actieve link. Maak een nieuwe link met “Nieuwe link maken” bij die link; de oude link stopt dan meteen.",
+		"en": "There is already an active link. Create a new one with “Create new link” next to that link; the old link then stops working immediately.",
+		"fr": "Il existe déjà un lien actif. Créez-en un nouveau avec « Créer un nouveau lien » à côté de ce lien ; l’ancien cesse alors aussitôt de fonctionner.",
+		"de": "Es gibt bereits einen aktiven Link. Erstellen Sie einen neuen mit „Neuen Link erstellen“ bei diesem Link; der alte Link funktioniert dann sofort nicht mehr."
+	},
+	"Nieuwe link maken": {
+		"nl": "Nieuwe link maken",
+		"en": "Create new link",
+		"fr": "Créer un nouveau lien",
+		"de": "Neuen Link erstellen"
+	},
+	"{0} van {1}": {
+		"nl": "{0} van {1}",
+		"en": "{0} of {1}",
+		"fr": "{0} sur {1}",
+		"de": "{0} von {1}"
+	},
+	"Links (zonder de link zelf; die is niet terug te halen)": {
+		"nl": "Links (zonder de link zelf; die is niet terug te halen)",
+		"en": "Links (without the link itself, which cannot be shown again)",
+		"fr": "Liens (sans le lien lui-même, qui ne peut pas être récupéré)",
+		"de": "Links (ohne den Link selbst; er kann nicht erneut angezeigt werden)"
+	},
+	"Geldig tot": {
+		"nl": "Geldig tot",
+		"en": "Valid until",
+		"fr": "Valable jusqu’au",
+		"de": "Gültig bis"
+	},
+	"Pogingen": {
+		"nl": "Pogingen",
+		"en": "Attempts",
+		"fr": "Tentatives",
+		"de": "Versuche"
+	},
+	"Laatst gebruikt": {
+		"nl": "Laatst gebruikt",
+		"en": "Last used",
+		"fr": "Dernière utilisation",
+		"de": "Zuletzt verwendet"
+	},
+	"Er zijn nog geen links.": {
+		"nl": "Er zijn nog geen links.",
+		"en": "There are no links yet.",
+		"fr": "Il n’y a pas encore de liens.",
+		"de": "Es gibt noch keine Links."
+	},
+	"Versie vastleggen": {
+		"nl": "Versie vastleggen",
+		"en": "Freeze a version",
+		"fr": "Figer une version",
+		"de": "Version festhalten"
+	},
+	"Link voor de leerling": {
+		"nl": "Link voor de leerling",
+		"en": "Link for the student",
+		"fr": "Lien pour l’élève",
+		"de": "Link für den Schüler"
+	},
+	"Gekopieerd.": {
+		"nl": "Gekopieerd.",
+		"en": "Copied.",
+		"fr": "Copié.",
+		"de": "Kopiert."
+	},
+	"Kopiëren lukt niet. Selecteer de link en kopieer hem met je toetsenbord.": {
+		"nl": "Kopiëren lukt niet. Selecteer de link en kopieer hem met je toetsenbord.",
+		"en": "Copying failed. Select the link and copy it with your keyboard.",
+		"fr": "La copie a échoué. Sélectionnez le lien et copiez-le avec votre clavier.",
+		"de": "Kopieren nicht möglich. Markieren Sie den Link und kopieren Sie ihn mit der Tastatur."
+	},
+	"De link is gemaakt.": {
+		"nl": "De link is gemaakt.",
+		"en": "The link has been created.",
+		"fr": "Le lien a été créé.",
+		"de": "Der Link wurde erstellt."
+	},
+	"Kopieer hem nu: hij wordt hier maar één keer getoond en is daarna niet meer terug te vinden. Verlies je hem, maak dan een nieuwe link; de oude stopt dan.": {
+		"nl": "Kopieer hem nu: hij wordt hier maar één keer getoond en is daarna niet meer terug te vinden. Verlies je hem, maak dan een nieuwe link; de oude stopt dan.",
+		"en": "Copy it now: it is shown here only once and cannot be found again afterwards. If you lose it, create a new link; the old one then stops working.",
+		"fr": "Copiez-le maintenant : il n’est affiché ici qu’une seule fois et ne pourra plus être retrouvé ensuite. Si vous le perdez, créez un nouveau lien ; l’ancien cessera alors de fonctionner.",
+		"de": "Kopieren Sie ihn jetzt: Er wird hier nur einmal angezeigt und ist danach nicht mehr auffindbar. Wenn Sie ihn verlieren, erstellen Sie einen neuen Link; der alte funktioniert dann nicht mehr."
+	},
+	"Kopieer de link": {
+		"nl": "Kopieer de link",
+		"en": "Copy the link",
+		"fr": "Copier le lien",
+		"de": "Link kopieren"
+	},
+	"Geldig tot {0}. Eén leerling, één poging. Deel de link alleen met die leerling of zijn ouder; wie de link heeft, kan beginnen.": {
+		"nl": "Geldig tot {0}. Eén leerling, één poging. Deel de link alleen met die leerling of zijn ouder; wie de link heeft, kan beginnen.",
+		"en": "Valid until {0}. One student, one attempt. Share the link only with that student or their parent; anyone who has the link can start.",
+		"fr": "Valable jusqu’au {0}. Un élève, une tentative. Ne partagez le lien qu’avec cet élève ou son parent ; toute personne qui a le lien peut commencer.",
+		"de": "Gültig bis {0}. Ein Schüler, ein Versuch. Teilen Sie den Link nur mit diesem Schüler oder seinen Eltern; wer den Link hat, kann beginnen."
+	},
+	"Gestart": {
+		"nl": "Gestart",
+		"en": "Started",
+		"fr": "Commencé",
+		"de": "Begonnen"
+	},
+	"Score": {
+		"nl": "Score",
+		"en": "Score",
+		"fr": "Score",
+		"de": "Ergebnis"
+	},
+	"Duur": {
+		"nl": "Duur",
+		"en": "Duration",
+		"fr": "Durée",
+		"de": "Dauer"
+	},
+	"Bewaard tot": {
+		"nl": "Bewaard tot",
+		"en": "Kept until",
+		"fr": "Conservé jusqu’au",
+		"de": "Aufbewahrt bis"
+	},
+	"Er zijn nog geen pogingen.": {
+		"nl": "Er zijn nog geen pogingen.",
+		"en": "There are no attempts yet.",
+		"fr": "Il n’y a pas encore de tentatives.",
+		"de": "Es gibt noch keine Versuche."
+	},
+	"{0} · versie {1}": {
+		"nl": "{0} · versie {1}",
+		"en": "{0} · version {1}",
+		"fr": "{0} · version {1}",
+		"de": "{0} · Version {1}"
+	},
+	"Alle links": {
+		"nl": "Alle links",
+		"en": "All links",
+		"fr": "Tous les liens",
+		"de": "Alle Links"
+	},
+	"Ik wil alle antwoorden en pogingen van dit pakket verwijderen. Dit kan niet ongedaan worden gemaakt.": {
+		"nl": "Ik wil alle antwoorden en pogingen van dit pakket verwijderen. Dit kan niet ongedaan worden gemaakt.",
+		"en": "I want to delete all answers and attempts of this pack. This cannot be undone.",
+		"fr": "Je veux supprimer toutes les réponses et tentatives de ce paquet. Cette action est irréversible.",
+		"de": "Ich möchte alle Antworten und Versuche dieses Pakets löschen. Das kann nicht rückgängig gemacht werden."
+	},
+	"Alles verwijderen": {
+		"nl": "Alles verwijderen",
+		"en": "Delete everything",
+		"fr": "Tout supprimer",
+		"de": "Alles löschen"
+	},
+	"{0} poging gestart, {1} ingeleverd.": {
+		"nl": "{0} poging gestart, {1} ingeleverd.",
+		"en": "{0} attempt started, {1} submitted.",
+		"fr": "{0} tentative commencée, {1} remise(s).",
+		"de": "{0} Versuch begonnen, {1} abgegeben."
+	},
+	"{0} pogingen gestart, {1} ingeleverd.": {
+		"nl": "{0} pogingen gestart, {1} ingeleverd.",
+		"en": "{0} attempts started, {1} submitted.",
+		"fr": "{0} tentatives commencées, {1} remise(s).",
+		"de": "{0} Versuche begonnen, {1} abgegeben."
+	},
+	"Controleer de gegevens.": {
+		"nl": "Controleer de gegevens.",
+		"en": "Check the details.",
+		"fr": "Vérifiez les données.",
+		"de": "Prüfen Sie die Angaben."
+	},
+	"De pogingen zijn anoniem: er is geen naam of e-mailadres bij. Antwoorden worden automatisch verwijderd 30 dagen nadat de poging begon. Verwijderen geeft de poging van een link niet terug: een link blijft één poging tellen.": {
+		"nl": "De pogingen zijn anoniem: er is geen naam of e-mailadres bij. Antwoorden worden automatisch verwijderd 30 dagen nadat de poging begon. Verwijderen geeft de poging van een link niet terug: een link blijft één poging tellen.",
+		"en": "The attempts are anonymous: no name or email address is attached. Answers are deleted automatically 30 days after the attempt started. Deleting does not give a link its attempt back: a link still counts as one attempt.",
+		"fr": "Les tentatives sont anonymes : aucun nom ni aucune adresse e-mail n’y est associé. Les réponses sont supprimées automatiquement 30 jours après le début de la tentative. La suppression ne rend pas la tentative d’un lien : un lien compte toujours pour une tentative.",
+		"de": "Die Versuche sind anonym: Es ist weder ein Name noch eine E-Mail-Adresse dabei. Antworten werden 30 Tage nach Beginn des Versuchs automatisch gelöscht. Durch das Löschen wird der Versuch eines Links nicht wieder frei: Ein Link zählt weiterhin als ein Versuch."
+	},
+	"Antwoord van de leerling: {0}": {
+		"nl": "Antwoord van de leerling: {0}",
+		"en": "Student’s answer: {0}",
+		"fr": "Réponse de l’élève : {0}",
+		"de": "Antwort des Schülers: {0}"
+	},
+	"Juist antwoord: {0}": {
+		"nl": "Juist antwoord: {0}",
+		"en": "Correct answer: {0}",
+		"fr": "Bonne réponse : {0}",
+		"de": "Richtige Antwort: {0}"
+	},
+	"Deze poging is nog niet ingeleverd. Tot dan zie je alleen de status: geen antwoorden en geen tussentijds resultaat.": {
+		"nl": "Deze poging is nog niet ingeleverd. Tot dan zie je alleen de status: geen antwoorden en geen tussentijds resultaat.",
+		"en": "This attempt has not been submitted yet. Until then you only see the status: no answers and no interim result.",
+		"fr": "Cette tentative n’a pas encore été remise. D’ici là, vous ne voyez que l’état : ni réponses ni résultat provisoire.",
+		"de": "Dieser Versuch wurde noch nicht abgegeben. Bis dahin sehen Sie nur den Status: keine Antworten und kein Zwischenergebnis."
+	},
+	"· ingeleverd {0} · score {1} van {2} · duur {3}": {
+		"nl": "· ingeleverd {0} · score {1} van {2} · duur {3}",
+		"en": "· submitted {0} · score {1} of {2} · duration {3}",
+		"fr": "· remis {0} · score {1} sur {2} · durée {3}",
+		"de": "· abgegeben {0} · Ergebnis {1} von {2} · Dauer {3}"
+	},
+	"Terug naar de pogingen": {
+		"nl": "Terug naar de pogingen",
+		"en": "Back to the attempts",
+		"fr": "Retour aux tentatives",
+		"de": "Zurück zu den Versuchen"
+	},
+	"Gestart {0}{1} · versie {2} · bewaard tot {3}": {
+		"nl": "Gestart {0}{1} · versie {2} · bewaard tot {3}",
+		"en": "Started {0}{1} · version {2} · kept until {3}",
+		"fr": "Commencé {0}{1} · version {2} · conservé jusqu’au {3}",
+		"de": "Begonnen {0}{1} · Version {2} · aufbewahrt bis {3}"
+	},
+	"Ik wil deze poging en haar antwoorden verwijderen. Dit kan niet ongedaan worden gemaakt.": {
+		"nl": "Ik wil deze poging en haar antwoorden verwijderen. Dit kan niet ongedaan worden gemaakt.",
+		"en": "I want to delete this attempt and its answers. This cannot be undone.",
+		"fr": "Je veux supprimer cette tentative et ses réponses. Cette action est irréversible.",
+		"de": "Ich möchte diesen Versuch und die zugehörigen Antworten löschen. Das kann nicht rückgängig gemacht werden."
+	},
+	"Poging verwijderen": {
+		"nl": "Poging verwijderen",
+		"en": "Delete attempt",
+		"fr": "Supprimer la tentative",
+		"de": "Versuch löschen"
+	},
+	"Er zijn geen revisies die op nakijken wachten.": {
+		"nl": "Er zijn geen revisies die op nakijken wachten.",
+		"en": "There are no revisions waiting for review.",
+		"fr": "Aucune révision n’est en attente de relecture.",
+		"de": "Es warten keine Revisionen auf Prüfung."
+	},
+	"Voorbeeld (optioneel)": {
+		"nl": "Voorbeeld (optioneel)",
+		"en": "Example (optional)",
+		"fr": "Exemple (facultatif)",
+		"de": "Beispiel (optional)"
+	},
+	"Gepubliceerd": {
+		"nl": "Gepubliceerd",
+		"en": "Published",
+		"fr": "Publié",
+		"de": "Veröffentlicht"
+	},
+	"Goedgekeurd, nog niet gepubliceerd": {
+		"nl": "Goedgekeurd, nog niet gepubliceerd",
+		"en": "Approved, not published yet",
+		"fr": "Approuvé, pas encore publié",
+		"de": "Genehmigt, noch nicht veröffentlicht"
+	},
+	"Ter nakijking": {
+		"nl": "Ter nakijking",
+		"en": "Awaiting review",
+		"fr": "En attente de relecture",
+		"de": "Wartet auf Prüfung"
+	},
+	"Aanpassen gevraagd": {
+		"nl": "Aanpassen gevraagd",
+		"en": "Changes requested",
+		"fr": "Modifications demandées",
+		"de": "Änderungen angefordert"
+	},
+	"Vastgelegd, nog niet aangeboden": {
+		"nl": "Vastgelegd, nog niet aangeboden",
+		"en": "Frozen, not submitted yet",
+		"fr": "Figé, pas encore soumis",
+		"de": "Festgehalten, noch nicht eingereicht"
+	},
+	"Nog geen revisie": {
+		"nl": "Nog geen revisie",
+		"en": "No revision yet",
+		"fr": "Pas encore de révision",
+		"de": "Noch keine Revision"
+	},
+	"Niet beschikbaar": {
+		"nl": "Niet beschikbaar",
+		"en": "Not available",
+		"fr": "Non disponible",
+		"de": "Nicht verfügbar"
+	},
+	"Actief": {
+		"nl": "Actief",
+		"en": "Active",
+		"fr": "Actif",
+		"de": "Aktiv"
+	},
+	"Gebruikt (poging gestart)": {
+		"nl": "Gebruikt (poging gestart)",
+		"en": "Used (attempt started)",
+		"fr": "Utilisé (tentative commencée)",
+		"de": "Verwendet (Versuch begonnen)"
+	},
+	"Ingeleverd": {
+		"nl": "Ingeleverd",
+		"en": "Submitted",
+		"fr": "Remis",
+		"de": "Abgegeben"
+	},
+	"Ingeleverd en afgesloten": {
+		"nl": "Ingeleverd en afgesloten",
+		"en": "Submitted and closed",
+		"fr": "Remis et clôturé",
+		"de": "Abgegeben und abgeschlossen"
+	},
+	"Afgesloten zonder inleveren": {
+		"nl": "Afgesloten zonder inleveren",
+		"en": "Closed without submitting",
+		"fr": "Clôturé sans remise",
+		"de": "Ohne Abgabe abgeschlossen"
+	},
+	"Kies een missie uit de lijst.": {
+		"nl": "Kies een missie uit de lijst.",
+		"en": "Choose a mission from the list.",
+		"fr": "Choisissez une mission dans la liste.",
+		"de": "Wählen Sie eine Mission aus der Liste."
+	},
+	"Een gekozen vraag bestaat niet.": {
+		"nl": "Een gekozen vraag bestaat niet.",
+		"en": "A selected question does not exist.",
+		"fr": "Une question choisie n’existe pas.",
+		"de": "Eine ausgewählte Frage existiert nicht."
+	},
+	"Dit leerobject bestaat niet, is gearchiveerd of is niet van jou.": {
+		"nl": "Dit leerobject bestaat niet, is gearchiveerd of is niet van jou.",
+		"en": "This learning object does not exist, is archived or does not belong to you.",
+		"fr": "Cet objet pédagogique n’existe pas, est archivé ou ne vous appartient pas.",
+		"de": "Dieses Lernobjekt existiert nicht, ist archiviert oder gehört Ihnen nicht."
+	},
+	"Een gekozen vraag bestaat niet (meer).": {
+		"nl": "Een gekozen vraag bestaat niet (meer).",
+		"en": "A selected question does not exist (anymore).",
+		"fr": "Une question choisie n’existe pas ou plus.",
+		"de": "Eine ausgewählte Frage existiert nicht (mehr)."
+	},
+	"Kies minstens één missie.": {
+		"nl": "Kies minstens één missie.",
+		"en": "Choose at least one mission.",
+		"fr": "Choisissez au moins une mission.",
+		"de": "Wählen Sie mindestens eine Mission."
+	},
+	"Kies hoogstens zes vragen.": {
+		"nl": "Kies hoogstens zes vragen.",
+		"en": "Choose at most six questions.",
+		"fr": "Choisissez six questions au maximum.",
+		"de": "Wählen Sie höchstens sechs Fragen."
+	},
+	"Kies één tot drie missies.": {
+		"nl": "Kies één tot drie missies.",
+		"en": "Choose one to three missions.",
+		"fr": "Choisissez une à trois missions.",
+		"de": "Wählen Sie eine bis drei Missionen."
+	},
+	"Controleer dit veld.": {
+		"nl": "Controleer dit veld.",
+		"en": "Check this field.",
+		"fr": "Vérifiez ce champ.",
+		"de": "Prüfen Sie dieses Feld."
+	},
+	"Kies elke missie hoogstens één keer.": {
+		"nl": "Kies elke missie hoogstens één keer.",
+		"en": "Choose each mission at most once.",
+		"fr": "Choisissez chaque mission une seule fois au maximum.",
+		"de": "Wählen Sie jede Mission höchstens einmal."
+	},
+	"Kies vragen alleen uit leerobjecten van de gekozen missies.": {
+		"nl": "Kies vragen alleen uit leerobjecten van de gekozen missies.",
+		"en": "Choose questions only from learning objects of the selected missions.",
+		"fr": "Choisissez uniquement des questions issues des objets pédagogiques des missions choisies.",
+		"de": "Wählen Sie Fragen nur aus Lernobjekten der ausgewählten Missionen."
+	},
+	"Kies elke vraag hoogstens één keer.": {
+		"nl": "Kies elke vraag hoogstens één keer.",
+		"en": "Choose each question at most once.",
+		"fr": "Choisissez chaque question une seule fois au maximum.",
+		"de": "Wählen Sie jede Frage höchstens einmal."
+	},
+	"Kies missies uit hoogstens drie leerobjecten.": {
+		"nl": "Kies missies uit hoogstens drie leerobjecten.",
+		"en": "Choose missions from at most three learning objects.",
+		"fr": "Choisissez des missions issues de trois objets pédagogiques au maximum.",
+		"de": "Wählen Sie Missionen aus höchstens drei Lernobjekten."
 	}
 };
