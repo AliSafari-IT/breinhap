@@ -1,3 +1,4 @@
+import { STUDIO_MESSAGES } from "./studio/messages.mjs";
 // Trusted workspace UI copy. Dutch source keys are canonical; values never contain authored content.
 export const MESSAGES = {
 	"Instellingen": {
@@ -5107,3 +5108,6 @@ export const MESSAGES = {
 		"de": "Wählen Sie Missionen aus höchstens drei Lernobjekten."
 	}
 };
+
+// breinhap#156: the content studio keeps its texts beside its pages
+Object.assign(MESSAGES, STUDIO_MESSAGES);

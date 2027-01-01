@@ -83,17 +83,20 @@ const feedback = (question, answer) => {
 
 /**
  * The preview page. `object` is the student payload (already validated); `params` the query string.
- * `base` is the preview URL of this object; `back` the editor.
+ * `base` is the preview URL of this object; `back` the editor. A page that shows the preview as one part of a
+ * step (breinhap#156) passes its own `banner`, the address `keys` to carry along and an `anchor` to return to.
  */
-export function previewPage(object, params, { base, back, label, backText = tr("Terug naar het leerobject") }) {
+export function previewPage(object, params, { base, back, label, backText = tr("Terug naar het leerobject"), banner: ownBanner, keys = ["revisie"], anchor = "" }) {
+	const carried = keys.filter((key) => params.get(key)).map((key) => [key, params.get(key)]);
+	const fragment = anchor ? `#${anchor}` : "";
 	const keep = (extra) => {
 		const query = new URLSearchParams();
-		if (params.get("revisie")) query.set("revisie", params.get("revisie"));
+		for (const [key, value] of carried) query.set(key, value);
 		for (const [key, value] of Object.entries(extra)) if (value !== "" && value !== undefined) query.set(key, String(value));
 		const text = query.toString();
-		return `${base}${text ? `?${text}` : ""}`;
+		return `${base}${text ? `?${text}` : ""}${fragment}`;
 	};
-	const banner = ui`<div class="notice preview" role="note"><p><strong>Voorbeeld van ${esc(label)}.</strong> Zo ziet een leerling deze missie. Er wordt niets gepubliceerd, toegewezen of bewaard, en er ontstaat geen voortgang. Antwoorden blijven alleen in dit adres staan.</p><p><a href="${esc(back)}">${esc(backText)}</a></p></div>`;
+	const banner = ownBanner ?? ui`<div class="notice preview" role="note"><p><strong>Voorbeeld van ${esc(label)}.</strong> Zo ziet een leerling deze missie. Er wordt niets gepubliceerd, toegewezen of bewaard, en er ontstaat geen voortgang. Antwoorden blijven alleen in dit adres staan.</p><p><a href="${esc(back)}">${esc(backText)}</a></p></div>`;
 
 	const chosenMission = params.get("missie");
 	if (object.missions.length > 1 && chosenMission === null)
@@ -136,14 +139,14 @@ export function previewPage(object, params, { base, back, label, backText = tr("
 	}
 	const answer = answers[index];
 	const verder = ui`<a class="action" href="${esc(at({ stap: index + 1, a: encodeAnswers(answers, pages) }))}">Verder</a>`;
-	const hidden = ui`${object.missions.length > 1 ? ui`<input type="hidden" name="missie" value="${missionIndex}">` : ""}${params.get("revisie") ? ui`<input type="hidden" name="revisie" value="${esc(params.get("revisie"))}">` : ""}<input type="hidden" name="stap" value="${index}"><input type="hidden" name="a" value="${esc(encodeAnswers(answers, pages))}">`;
+	const hidden = ui`${object.missions.length > 1 ? ui`<input type="hidden" name="missie" value="${missionIndex}">` : ""}${carried.map(([key, value]) => `<input type="hidden" name="${key}" value="${esc(value)}">`).join("")}<input type="hidden" name="stap" value="${index}"><input type="hidden" name="a" value="${esc(encodeAnswers(answers, pages))}">`;
 
 	if (question.kind === "choice") {
 		if (answer)
 			return ui`${header}<section class="card"><h2>${esc(question.prompt)}</h2><ul class="options">${question.options
 				.map((o, i) => ui`<li${i === answer.chosen ? ' class="chosen"' : ""}>${esc(o)}${i === answer.chosen ? ui` <em>(jouw keuze)</em>` : ""}</li>`)
 				.join("")}</ul>${feedback(question, answer)}${verder}</section>`;
-		return ui`${header}<section class="card"><form method="get" action="${esc(base)}">${hidden}<fieldset><legend><h2>${esc(question.prompt)}</h2></legend>${question.options
+		return ui`${header}<section class="card"><form method="get" action="${esc(base)}${fragment}">${hidden}<fieldset><legend><h2>${esc(question.prompt)}</h2></legend>${question.options
 			.map((o, i) => ui`<label class="option"><input type="radio" name="kies" value="${i}" required> ${esc(o)}</label>`)
 			.join("")}</fieldset>${error}<button type="submit">Controleer</button></form></section>`;
 	}
@@ -152,7 +155,7 @@ export function previewPage(object, params, { base, back, label, backText = tr("
 	const shown = shuffleForDisplay(question.items, index + 1);
 	if (answer)
 		return ui`${header}<section class="card"><h2>${esc(question.prompt)}</h2><ol>${answer.placed.map((item) => ui`<li>${esc(item)}</li>`).join("")}</ol>${feedback(question, answer)}${verder}</section>`;
-	return ui`${header}<section class="card"><form method="get" action="${esc(base)}">${hidden}<fieldset><legend><h2>${esc(question.prompt)}</h2></legend><p class="muted">De stukjes: ${shown.map(esc).join(" · ")}. Kies voor elke plaats een stukje; gebruik elk stukje één keer.</p>${question.items
+	return ui`${header}<section class="card"><form method="get" action="${esc(base)}${fragment}">${hidden}<fieldset><legend><h2>${esc(question.prompt)}</h2></legend><p class="muted">De stukjes: ${shown.map(esc).join(" · ")}. Kies voor elke plaats een stukje; gebruik elk stukje één keer.</p>${question.items
 		.map(
 			(_, position) =>
 				ui`<label class="field">Plaats ${position + 1} <select name="plaats${position}" required><option value="">Kies…</option>${shown

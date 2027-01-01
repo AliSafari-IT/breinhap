@@ -17,7 +17,7 @@ export const esc = (value) =>
 			({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
 	);
 
-const YEAR = (year) => uiLocale() === "nl" ? `${year}${year === 1 ? "ste" : "de"} middelbaar` : tr("Middelbaar, jaar {0}", year);
+export const YEAR = (year) => uiLocale() === "nl" ? `${year}${year === 1 ? "ste" : "de"} middelbaar` : tr("Middelbaar, jaar {0}", year);
 const CAPABILITY = {
 	"content.review": "Inhoud nakijken",
 	"content.publish": "Inhoud publiceren",
@@ -39,7 +39,7 @@ export const DIRECTORY_ERRORS = () => Object.freeze({
 });
 
 const csrfField = (csrf) => ui`<input type="hidden" name="csrf" value="${esc(csrf)}">`;
-const button = (path, fields, label, csrf) =>
+export const button = (path, fields, label, csrf) =>
 	ui`<form method="post" action="${path}" class="inline">${Object.entries(fields)
 		.map(([name, value]) => ui`<input type="hidden" name="${name}" value="${esc(value)}">`)
 		.join("")}${csrfField(csrf)}<button>${label}</button></form>`;
@@ -50,7 +50,7 @@ const day = (value) =>
 	value ? new Date(value).toLocaleDateString(formatLocale(), { timeZone: "Europe/Brussels" }) : "";
 
 /** The one line a learner shows in the lists: not linked, a code waiting, or linked since a date. */
-const linkState = (state) =>
+export const linkState = (state) =>
 	state?.linkedAt
 		? { label: tr`Gekoppeld sinds ${day(state.linkedAt)}`, linked: true }
 		: state?.codeExpiresAt

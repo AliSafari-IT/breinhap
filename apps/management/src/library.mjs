@@ -23,7 +23,6 @@ export const SUBJECTS = Object.freeze([
 	["economie", "Economie"],
 	["digitale-vaardigheden", "Digitale vaardigheden"],
 ]);
-const SUBJECT_NAME = Object.fromEntries(SUBJECTS);
 
 /** Slots per list, the schema's maximums. */
 export const SLOTS = Object.freeze({
@@ -292,7 +291,7 @@ export function messageOf(issue) {
 const fieldId = (name) => `f-${name.replace(/[^A-Za-z0-9_-]/g, "-")}`;
 
 /** One labelled input (or textarea) with its error, linked for screen readers. */
-function input(name, label, values, errors, { area = false, required = false, type = "text", max = 2000, hint = "" } = {}) {
+export function input(name, label, values, errors, { area = false, required = false, type = "text", max = 2000, hint = "" } = {}) {
 	const id = fieldId(name);
 	const error = errors[name];
 	const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ");
@@ -304,7 +303,7 @@ function input(name, label, values, errors, { area = false, required = false, ty
 	return ui`<div class="field${error ? " invalid" : ""}"><label for="${id}">${label}</label>${hint ? ui`<small id="${id}-hint">${hint}</small>` : ""}${control}${error ? ui`<p class="error" id="${id}-error">${esc(error)}</p>` : ""}</div>`;
 }
 
-function select(name, label, options, values, errors) {
+export function select(name, label, options, values, errors) {
 	const id = fieldId(name);
 	const error = errors[name];
 	return ui`<div class="field${error ? " invalid" : ""}"><label for="${id}">${label}</label><select id="${id}" name="${esc(name)}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}>${options
@@ -312,17 +311,21 @@ function select(name, label, options, values, errors) {
 		.join("")}</select>${error ? ui`<p class="error" id="${id}-error">${esc(error)}</p>` : ""}</div>`;
 }
 
-function questionFields(prefix, label, values, errors) {
+/** One question. `compact` keeps the fields of the other kind folded away until they are needed. */
+export function questionFields(prefix, label, values, errors, compact = false) {
 	const radios = Array.from({ length: SLOTS.options }, (_, o) => {
 		const id = fieldId(`${prefix}.answerIndex.${o}`);
 		return ui`<label for="${id}" class="answer"><input type="radio" id="${id}" name="${prefix}.answerIndex" value="${o}"${values[`${prefix}.answerIndex`] === String(o) ? " checked" : ""}> Optie ${o + 1} is juist</label>`;
 	}).join("");
 	const answerError = errors[`${prefix}.answerIndex`];
+	const choice = ui`${Array.from({ length: SLOTS.options }, (_, o) => input(`${prefix}.options.${o}`, tr`Optie ${o + 1}`, values, errors, { max: 300 })).join("")}<div class="answers" role="group" aria-label="Juist antwoord">${radios}</div>${answerError ? ui`<p class="error">${esc(answerError)}</p>` : ""}${errors[`${prefix}.options`] ? ui`<p class="error">${esc(errors[`${prefix}.options`])}</p>` : ""}`;
+	const order = ui`${Array.from({ length: SLOTS.items }, (_, i) => input(`${prefix}.items.${i}`, tr`Stap ${i + 1}`, values, errors, { max: 300 })).join("")}${errors[`${prefix}.items`] ? ui`<p class="error">${esc(errors[`${prefix}.items`])}</p>` : ""}`;
+	const needsOrder = values[`${prefix}.kind`] === "order" || Object.keys(errors).some((name) => name.startsWith(`${prefix}.items`));
 	return ui`<fieldset class="question"><legend>${label}</legend>
 ${select(`${prefix}.kind`, tr("Soort vraag"), [["choice", tr("Meerkeuze")], ["order", tr("In de juiste volgorde zetten")]], values, errors)}
 ${input(`${prefix}.prompt`, tr("Vraag"), values, errors, { area: true, max: 1000 })}
-<fieldset><legend>Bij meerkeuze: 2 tot 4 opties en het juiste antwoord</legend>${Array.from({ length: SLOTS.options }, (_, o) => input(`${prefix}.options.${o}`, tr`Optie ${o + 1}`, values, errors, { max: 300 })).join("")}<div class="answers" role="group" aria-label="Juist antwoord">${radios}</div>${answerError ? ui`<p class="error">${esc(answerError)}</p>` : ""}${errors[`${prefix}.options`] ? ui`<p class="error">${esc(errors[`${prefix}.options`])}</p>` : ""}</fieldset>
-<fieldset><legend>Bij volgorde: 2 tot 6 stappen, in de juiste volgorde</legend>${Array.from({ length: SLOTS.items }, (_, i) => input(`${prefix}.items.${i}`, tr`Stap ${i + 1}`, values, errors, { max: 300 })).join("")}${errors[`${prefix}.items`] ? ui`<p class="error">${esc(errors[`${prefix}.items`])}</p>` : ""}</fieldset>
+${compact ? ui`<details${values[`${prefix}.kind`] === "order" ? "" : " open"}><summary>Bij meerkeuze: 2 tot 4 opties en het juiste antwoord</summary>${choice}</details>` : ui`<fieldset><legend>Bij meerkeuze: 2 tot 4 opties en het juiste antwoord</legend>${choice}</fieldset>`}
+${compact ? ui`<details${needsOrder ? " open" : ""}><summary>Of laat stappen in de juiste volgorde zetten</summary><p>Kies hierboven “In de juiste volgorde zetten” en vul 2 tot 6 stappen in.</p>${order}</details>` : ui`<fieldset><legend>Bij volgorde: 2 tot 6 stappen, in de juiste volgorde</legend>${order}</fieldset>`}
 ${input(`${prefix}.explanation`, tr("Uitleg na het antwoord (waarom het juist is, nooit alleen 'fout')"), values, errors, { area: true, max: 1000 })}
 </fieldset>`;
 }
@@ -440,20 +443,6 @@ ${Array.from({ length: slots }, (_, m) => missionFields(m, values, errors, m ===
 <p><button type="submit">Opslaan</button></p>
 </form>
 ${history}<p>`;
-}
-
-/** The library: filters, then one row per object with its subject, year and state. */
-export function libraryPage(rows, { q = "", subject = "", grade = "", notice = "", canReview = false, canPublish = false, canAssign = false, pending = 0 } = {}) {
-	const list = rows.length
-		? ui`<table class="library"><caption>Jouw leerobjecten</caption><thead><tr><th scope="col">Titel</th><th scope="col">Vak</th><th scope="col">Jaar</th><th scope="col">Status</th><th scope="col">Gewijzigd</th></tr></thead><tbody>${rows
-				.map((row) => {
-					const state = stateOf(row);
-					return ui`<tr><td><a href="/bibliotheek/${esc(row.id)}">${esc(row.title)}</a></td><td>${esc(tr(SUBJECT_NAME[row.subject] ?? row.subject))}</td><td>${YEAR(row.grade)}</td><td><span class="state ${state.tone}">${esc(state.label)}</span></td><td>${new Date(row.updatedAt).toLocaleDateString(formatLocale(), { timeZone: "Europe/Brussels" })}</td></tr>`;
-				})
-				.join("")}</tbody></table>`
-		: ui`<p>Geen leerobjecten gevonden.</p>`;
-	return ui`${notice}</p><p><a href="/bibliotheek/bestanden">Bestanden</a>: lesmateriaal en afbeeldingen die je hebt opgeladen. <a href="/bibliotheek/importeren">Importeren</a>: leerobjecten uit een inhoudspakket of CSV-bestand.</p>${canReview ? ui`<p><a class="action" href="/bibliotheek/nakijken">${tr("Inhoud nakijken")}${pending ? ui` (${pending})` : ""}</a></p>` : ""}${canPublish ? ui`<p><a class="action" href="/bibliotheek/publicaties">${tr("Publicaties beheren")}</a></p>` : ""}${canAssign ? ui`<p><a class="action" href="/bibliotheek/toewijzen">${tr("Inhoud toewijzen")}</a></p>` : ""}<p><a class="action" href="/bibliotheek/packs">Oefenpakketten</a></p><form method="get" action="/bibliotheek" class="filters" role="search"><label>Zoeken in titels <input name="q" value="${esc(q)}" maxlength="100"></label><label>Vak <select name="vak"><option value="">Alle vakken</option>${SUBJECTS.map(([v, t]) => ui`<option value="${v}"${subject === v ? " selected" : ""}>${tr(t)}</option>`).join("")}</select></label><label>Jaar <select name="jaar"><option value="">Alle jaren</option>${[1, 2, 3, 4, 5, 6].map((y) => ui`<option value="${y}"${String(grade) === String(y) ? " selected" : ""}>${YEAR(y)}</option>`).join("")}</select></label><button>Filteren</button></form>
-<p><a class="action" href="/bibliotheek/nieuw">Nieuw leerobject</a></p>${list}<p>`;
 }
 
 /** Turns a ContentError into the editor's field errors. */

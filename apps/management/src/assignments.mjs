@@ -123,15 +123,36 @@ export class AssignmentStore {
 			await this.pool.query(
 				`SELECT p.id AS "publicationId", p.learning_object_id AS "objectId", p.revision,
 				   p.pack_version AS "version", p.pack_hash AS "publicationHash",
-				   p.published_at AS "publishedAt", lo.title, lo.subject, lo.grade
+				   p.published_at AS "publishedAt", lo.title, lo.subject, lo.grade,
+				   lo.owner_sub = $2 AS own,
+				   jsonb_array_length(p.pack -> 'objects' -> 0 -> 'missions') AS missions,
+				   (SELECT sum((m ->> 'minutes')::numeric)::int FROM jsonb_array_elements(p.pack -> 'objects' -> 0 -> 'missions') m) AS minutes
 				 FROM content_publications p
 				 JOIN learning_objects lo
 				   ON lo.workspace_id = p.workspace_id AND lo.id = p.learning_object_id
 				 WHERE p.workspace_id = $1 AND p.state = 'active' AND lo.archived_at IS NULL
 				 ORDER BY lo.title, lo.id`,
-				[this.workspace],
+				[this.workspace, p.sub],
 			)
 		).rows;
+	}
+
+	/** One active publication with the mission as a student gets it, to look at before giving it. */
+	async publication(p, id) {
+		await this.directory.require(p, "content.assign", "assignment.read");
+		if (!UUID.test(id ?? "")) fail("not_found");
+		const { rows } = await this.pool.query(
+			`SELECT p.id AS "publicationId", p.learning_object_id AS "objectId", p.revision, p.pack,
+			   lo.title, lo.subject, lo.grade
+			 FROM content_publications p
+			 JOIN learning_objects lo ON lo.workspace_id = p.workspace_id AND lo.id = p.learning_object_id
+			 WHERE p.workspace_id = $1 AND p.id = $2 AND p.state = 'active' AND lo.archived_at IS NULL`,
+			[this.workspace, id],
+		);
+		const object = rows[0]?.pack?.objects?.[0];
+		if (!object || object.schemaVersion !== SCHEMA_VERSION) fail("not_found");
+		const { pack, ...row } = rows[0];
+		return { ...row, object };
 	}
 
 	async targetVisible(p, kind, id) {
@@ -139,7 +160,9 @@ export class AssignmentStore {
 		// group: a teacher assigns to groups, a parent to learners, a tutor to either.
 		if (!(LINK_TARGETS[p.role] ?? []).includes(kind)) fail("not_found");
 		if (kind === "learner") {
-			await this.directory.learner(p, id);
+			// only a direct link counts: a learner seen through a group gets work through that group
+			if (!UUID.test(id ?? "") || !(await this.directory.linkedLearners(p)).some((learner) => learner.id === id))
+				fail("not_found");
 			return;
 		}
 		const groups = await this.directory.groups(p);
@@ -218,7 +241,7 @@ export class AssignmentStore {
 	 * assignment the adult already sees in `list` (their own, target still linked through their
 	 * current role), per learner it reaches now: the learner itself, or the group's current,
 	 * unarchived members. A learner is `finished` when every mission of the publication is finished
-	 * on that publication, `started` once any is begun. Dates leave as UTC days ("2026-11-16"), so no
+	 * on that publication, `started` once any is begun. Dates leave as Belgian days ("2026-11-16"), so no
 	 * time of day does.
 	 *
 	 * Returns the `list` rows, each with `learners: [{ learnerId, displayName, state, startedOn,
@@ -318,8 +341,8 @@ export class AssignmentStore {
 			   cardinality(t.missions) AS missions,
 			   count(ap.state)::int AS begun,
 			   count(ap.finished_at)::int AS done,
-			   to_char(min(ap.started_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "startedOn",
-			   to_char(max(ap.finished_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "finishedOn"
+			   to_char(min(ap.started_at) AT TIME ZONE 'Europe/Brussels', 'YYYY-MM-DD') AS "startedOn",
+			   to_char(max(ap.finished_at) AT TIME ZONE 'Europe/Brussels', 'YYYY-MM-DD') AS "finishedOn"
 			 FROM target t
 			 LEFT JOIN assignment_progress ap
 			   ON ap.workspace_id = t.workspace_id AND ap.assignment_id = t.assignment_id

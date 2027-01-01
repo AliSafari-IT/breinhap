@@ -183,6 +183,39 @@ export class Directory {
 		return rows;
 	}
 
+	/**
+	 * The learners linked to the adult directly, so the ones they may give work to one by one. A tutor also
+	 * sees the learners of a linked group, but reaches those only through the group.
+	 */
+	async linkedLearners(principal) {
+		if (!isAdult(principal)) fail("forbidden");
+		if (!(LINK_TARGETS[principal.role] ?? []).includes("learner")) return [];
+		const { rows } = await this.pool.query(
+			`SELECT l.id, l.display_name AS "displayName", l.school_year AS "schoolYear"
+			 FROM learners l
+			 WHERE l.workspace_id = $1 AND l.archived_at IS NULL
+			   AND EXISTS (SELECT 1 FROM adult_links a WHERE a.workspace_id = l.workspace_id AND a.adult_sub = $2
+			                AND a.learner_id = l.id AND a.revoked_at IS NULL)
+			 ORDER BY l.display_name, l.id`,
+			[this.workspace, principal.sub],
+		);
+		return rows;
+	}
+
+	/** Which visible learner is in which of the adult's groups. */
+	async groupMembers(principal) {
+		const groups = (await this.groups(principal)).map((group) => group.id);
+		if (!groups.length) return [];
+		const { rows } = await this.pool.query(
+			`SELECT gl.group_id AS "groupId", l.id, l.display_name AS "displayName", l.school_year AS "schoolYear"
+			 FROM group_learners gl JOIN learners l ON l.id = gl.learner_id AND l.archived_at IS NULL
+			 WHERE l.workspace_id = $1 AND gl.group_id = ANY($2::uuid[])
+			 ORDER BY l.display_name, l.id`,
+			[this.workspace, groups],
+		);
+		return rows;
+	}
+
 	async countLearners(principal) {
 		return (await this.learners(principal)).length;
 	}

@@ -54,7 +54,7 @@ const fail = (code, issues) => {
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** The issues of a refused object: paths and messages only, at most 20. */
-const issuesOf = (error) =>
+export const issuesOf = (error) =>
 	error.issues.slice(0, 40).map((issue) => ({
 		path: issue.path.join("."),
 		message: issue.message,
@@ -319,9 +319,10 @@ export class ContentStore {
 		}
 		const { rows } = await this.pool.query(
 			`SELECT lo.id, lo.subject, lo.grade, lo.title, d.version, d.updated_at AS "updatedAt",
+			   jsonb_array_length(d.content -> 'missions') AS missions,
 			   latest.revision AS "latestRevision", latest.decision AS "latestDecision",
 			   latest.submitted_at AS "latestSubmittedAt", latest.source_version AS "latestSourceVersion",
-			   published.revision AS "publicationRevision", published.pack_version AS "publicationVersion",
+			   published.id AS "publicationId", published.revision AS "publicationRevision", published.pack_version AS "publicationVersion",
 			   published.state AS "publicationState"
 			 FROM learning_objects lo JOIN learning_object_drafts d ON d.workspace_id = lo.workspace_id AND d.learning_object_id = lo.id
 			 LEFT JOIN LATERAL (
@@ -332,7 +333,7 @@ export class ContentStore {
 			   WHERE r.workspace_id = lo.workspace_id AND r.learning_object_id = lo.id ORDER BY r.revision DESC LIMIT 1
 			 ) latest ON TRUE
 			 LEFT JOIN LATERAL (
-			   SELECT p.revision, p.pack_version, p.state
+			   SELECT p.id, p.revision, p.pack_version, p.state
 			   FROM content_publications p
 			   WHERE p.workspace_id = lo.workspace_id AND p.learning_object_id = lo.id
 			   ORDER BY p.published_at DESC, p.pack_version DESC LIMIT 1
