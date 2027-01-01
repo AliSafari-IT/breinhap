@@ -149,7 +149,7 @@ export class ProgressStore {
 			   SELECT ap.workspace_id, ap.assignment_id, ap.learner_id, ap.mission_id
 			   FROM assignment_progress ap
 			   JOIN content_assignments a ON a.workspace_id = ap.workspace_id AND a.id = ap.assignment_id
-			   JOIN content_publications p ON p.workspace_id = a.workspace_id AND p.id = a.publication_id
+			   JOIN assignment_sources p ON p.workspace_id = a.workspace_id AND p.id = coalesce(a.publication_id, a.private_release_id)
 			   JOIN learners l ON l.id = ap.learner_id
 			   WHERE ap.workspace_id = $1 AND (
 			     a.revoked_at <= $2

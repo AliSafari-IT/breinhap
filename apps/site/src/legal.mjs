@@ -60,6 +60,21 @@ export const privacy = {
         ],
       ],
       [
+        "Voor ouders, begeleiders en leerkrachten",
+        [
+          "Dit deel gaat niet over de app, maar over management.breinhap.com, waar volwassenen missies maken en geven. Daar heb je een account voor nodig.",
+          {
+            list: [
+              "<strong>Over jou.</strong> Je e-mailadres, je rol en de missies die je maakt en geeft.",
+              "<strong>Over een kind of leerling.</strong> Alleen een naam of roepnaam en het schooljaar. Een ouder kan zelf een eigen kind toevoegen. Vul er niets over gezondheid, een diagnose of de school in.",
+              "<strong>Voortgang.</strong> Heeft een leerling een gekoppeld account, dan bewaren we hoever een gegeven missie is en de gekozen antwoorden, tot hoogstens 90 dagen na het einde van de missie. De volwassene die de missie gaf, ziet alleen of ze begonnen of klaar is en op welke dag.",
+            ],
+          },
+          "Jij en de beheerder van Breinhap zien het profiel van je kind. Anderen zien het pas als de beheerder hen eraan koppelt. Haal je een kind dat je zelf toevoegde van je lijst, dan wissen we de naam en de voortgang meteen.",
+          "Een ouder kan een eigen missie aan het eigen kind geven zonder dat Breinhap ze nakijkt. Alleen dat kind krijgt ze, en dat staat er ook bij.",
+        ],
+      ],
+      [
         "Later: inloggen en AI",
         [
           "We willen later inloggen met een ASafariM-account, je voortgang op meer toestellen en een knop “Leg het anders uit” toevoegen. Voor dat er komt, passen we dit beleid aan en zeggen we in de app wat er verandert.",
@@ -135,6 +150,21 @@ export const privacy = {
         "Read aloud",
         [
           "When you have a card read aloud, Breinhap uses your device's speech feature. The app does not send that text to us.",
+        ],
+      ],
+      [
+        "For parents, tutors and teachers",
+        [
+          "This part is not about the app but about management.breinhap.com, where adults make and give missions. You need an account there.",
+          {
+            list: [
+              "<strong>About you.</strong> Your email address, your role and the missions you make and give.",
+              "<strong>About a child or student.</strong> Only a name or nickname and the school year. A parent can add their own child. Don't enter anything about health, a diagnosis or the school.",
+              "<strong>Progress.</strong> If a student has a linked account, we keep how far a given mission is and the chosen answers, until at most 90 days after the mission ends. The adult who gave the mission only sees whether it was started or finished, and on which day.",
+            ],
+          },
+          "You and the Breinhap administrator see your child's profile. Others only see it if the administrator links them to it. If you take a child you added off your list, we erase the name and the progress straight away.",
+          "A parent can give their own mission to their own child without Breinhap reviewing it. Only that child gets it, and it says so.",
         ],
       ],
       [

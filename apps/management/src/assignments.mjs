@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
-import { LINK_TARGETS } from "./directory.mjs";
+import { LINK_TARGETS, ROLE_CAPABILITIES } from "./directory.mjs";
+import { publicationPack } from "./publishing.mjs";
+import { contentHash } from "./practice/model.mjs";
 import { SCHEMA_VERSION } from "./vendor/content-schema.mjs";
 
 /**
@@ -11,6 +13,11 @@ import { SCHEMA_VERSION } from "./vendor/content-schema.mjs";
  * approved revision, breinhap#33) and only to a learner or group their CURRENT role and links allow
  * (breinhap#25). Assigning does not grant publishing or review, and an administrator has no
  * `content.assign` capability.
+ *
+ * A parent may also give their OWN, unreviewed mission to their own child (breinhap#156, `assignPrivate`).
+ * That is a private release: a frozen copy for that one learner, never a publication. Every read below
+ * that is meant for somebody else (the choice of publications, the administrator's counts) reads
+ * `content_publications` only; the giver's and the learner's reads use `assignment_sources`, which is both.
  *
  * The learner-facing method is deliberately capability-free: the future student service passes a
  * verified learner id, and this store applies the publication state, window, group membership and
@@ -26,6 +33,7 @@ const ADULT_ROLES = Object.freeze([
 	"breinhap.tutor",
 	"breinhap.teacher",
 ]);
+const OBJECT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const KIND = Object.freeze(["learner", "group"]);
 
 export class AssignmentError extends Error {
@@ -64,6 +72,16 @@ const assignmentInput = z
 		publicationId: z.string().max(64),
 		audienceKind: z.enum(KIND),
 		audienceId: z.string().max(64),
+		notBefore: z.union([z.string().max(64), z.date(), z.null()]).optional(),
+		availableUntil: z.union([z.string().max(64), z.date(), z.null()]).optional(),
+	})
+	.strict();
+const privateInput = z
+	.object({
+		objectId: z.string().max(80),
+		learnerId: z.string().max(64),
+		hash: z.string().max(64),
+		confirmed: z.boolean(),
 		notBefore: z.union([z.string().max(64), z.date(), z.null()]).optional(),
 		availableUntil: z.union([z.string().max(64), z.date(), z.null()]).optional(),
 	})
@@ -169,13 +187,14 @@ export class AssignmentStore {
 		if (!groups.some((group) => group.id === id)) fail("not_found");
 	}
 
-	async adultCanRead(adultSub, kind, id) {
+	async adultCanRead(adultSub, kind, id, { private: own = false } = {}) {
 		if (!this.membership) fail("unavailable");
 		const member = await this.membership(adultSub);
 		if (
 			member?.active !== true ||
 			!ADULT_ROLES.includes(member.role) ||
-			!(LINK_TARGETS[member.role] ?? []).includes(kind)
+			!(LINK_TARGETS[member.role] ?? []).includes(kind) ||
+			(own && !ROLE_CAPABILITIES[member.role].includes("content.give_private"))
 		)
 			return false;
 		const column = kind === "learner" ? "learner_id" : "group_id";
@@ -207,13 +226,14 @@ export class AssignmentStore {
 				`SELECT a.id, a.publication_id AS "publicationId", a.learner_id AS "learnerId",
 				   a.group_id AS "groupId", a.assigned_at AS "assignedAt",
 				   a.not_before AS "notBefore", a.available_until AS "availableUntil",
-				   a.revoked_at AS "revokedAt", a.version,
+				   a.revoked_at AS "revokedAt", a.version, p.private, p.learning_object_id AS "objectId",
+				   p.pack_hash AS "publicationHash",
 				   p.state AS "publicationState", p.pack_version AS "publicationVersion",
-				   p.revision, lo.title, lo.subject, lo.grade,
+				   p.revision, CASE WHEN p.private THEN p.pack #>> '{objects,0,title}' ELSE lo.title END AS title, lo.subject, lo.grade,
 				   l.display_name AS "learnerName", g.name AS "groupName"
 				 FROM content_assignments a
-				 JOIN content_publications p
-				   ON p.workspace_id = a.workspace_id AND p.id = a.publication_id
+				 JOIN assignment_sources p
+				   ON p.workspace_id = a.workspace_id AND p.id = coalesce(a.publication_id, a.private_release_id)
 				 JOIN learning_objects lo
 				   ON lo.workspace_id = p.workspace_id AND lo.id = p.learning_object_id
 				 LEFT JOIN learners l
@@ -229,7 +249,7 @@ export class AssignmentStore {
 		for (const row of rows) {
 			const kind = row.learnerId ? "learner" : "group";
 			const target = row.learnerId ?? row.groupId;
-			if (!(await this.adultCanRead(p.sub, kind, target))) continue;
+			if (!(await this.adultCanRead(p.sub, kind, target, { private: row.private }))) continue;
 			visible.push({ ...row, kind, state: this.stateOf(row, now) });
 		}
 		return visible;
@@ -263,7 +283,7 @@ export class AssignmentStore {
 	/**
 	 * What an administrator sees (breinhap#137): counts only, per publication, over the current
 	 * (unrevoked) assignments whose assigner still holds the link. No learner, group or adult name,
-	 * and no dates.
+	 * and no dates. What a parent made for their own child is not counted: its title is theirs.
 	 */
 	async statusCounts(p) {
 		await this.directory.require(p, "learners.read_all", "assignment.status");
@@ -328,7 +348,7 @@ export class AssignmentStore {
 			     ARRAY(SELECT m ->> 'id' FROM jsonb_array_elements(p.pack -> 'objects' -> 0 -> 'missions') m) AS missions,
 			     l.id AS learner_id${names ? ", l.display_name" : ""}
 			   FROM content_assignments a
-			   JOIN content_publications p ON p.workspace_id = a.workspace_id AND p.id = a.publication_id
+			   JOIN assignment_sources p ON p.workspace_id = a.workspace_id AND p.id = coalesce(a.publication_id, a.private_release_id)
 			   JOIN learners l ON l.workspace_id = a.workspace_id AND l.archived_at IS NULL
 			    AND (l.id = a.learner_id
 			         OR EXISTS (SELECT 1 FROM group_learners gl
@@ -409,6 +429,74 @@ export class AssignmentStore {
 		});
 	}
 
+	/** The adult's own mission as it would be given now, with the hash that says which version this is. */
+	async privateMission(p, objectId, db = this.pool, lock = false) {
+		await this.directory.require(p, "content.give_private", "assignment.read");
+		if (typeof objectId !== "string" || !OBJECT_ID.test(objectId)) fail("not_found");
+		const { rows } = await db.query(
+			`SELECT lo.id AS "objectId", lo.title, lo.subject, lo.grade, d.content
+			 FROM learning_objects lo
+			 JOIN learning_object_drafts d ON d.workspace_id = lo.workspace_id AND d.learning_object_id = lo.id
+			 WHERE lo.workspace_id = $1 AND lo.id = $2 AND lo.owner_sub = $3 AND lo.archived_at IS NULL
+			 ${lock ? "FOR UPDATE OF lo, d" : ""}`,
+			[this.workspace, objectId, p.sub],
+		);
+		if (!rows[0]) fail("not_found");
+		const { content, ...row } = rows[0];
+		// the same clean projection and checks as a publication; only the review is missing
+		const pack = publicationPack(content, 1);
+		return { ...row, pack, object: pack.objects[0], hash: contentHash(pack) };
+	}
+
+	/**
+	 * Gives the adult's own, unreviewed mission to one learner linked to them directly. `hash` is the version
+	 * they looked at and confirmed to have read: anything else is `stale`. An earlier version this learner
+	 * still has is withdrawn in the same transaction; the same version again is `exists`.
+	 */
+	async assignPrivate(p, input) {
+		await this.directory.require(p, "content.give_private", "assignment.create_private");
+		const parsed = privateInput.safeParse(input);
+		if (!parsed.success) fail("invalid");
+		const { objectId, learnerId, hash, confirmed } = parsed.data;
+		if (!UUID.test(learnerId)) fail("invalid");
+		await this.targetVisible(p, "learner", learnerId);
+		if (!confirmed) fail("unconfirmed");
+		return this.tx(async (db) => {
+			// the locked object keeps two tabs apart
+			const mission = await this.privateMission(p, objectId, db, true);
+			if (mission.hash !== hash) fail("stale");
+			const now = await this.time(db);
+			const { notBefore, availableUntil } = windowOf(parsed.data, now, now);
+			const earlier = await db.query(
+				`SELECT a.id, r.pack_hash AS hash, (a.available_until IS NULL OR a.available_until > $5) AS open
+				 FROM content_assignments a
+				 JOIN private_releases r ON r.workspace_id = a.workspace_id AND r.id = a.private_release_id
+				 WHERE a.workspace_id = $1 AND r.learning_object_id = $2 AND a.learner_id = $3
+				   AND a.assigned_by = $4 AND a.revoked_at IS NULL
+				 FOR UPDATE OF a`,
+				[this.workspace, objectId, learnerId, p.sub, now],
+			);
+			if (earlier.rows.some((row) => row.open && row.hash === hash)) fail("exists");
+			for (const row of earlier.rows) await this.end(db, p, row.id, now);
+			const release = randomUUID();
+			await db.query(
+				`INSERT INTO private_releases
+				   (workspace_id, id, learning_object_id, learner_id, pack, pack_hash, given_by, given_at, read_confirmed_at)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)`,
+				[this.workspace, release, objectId, learnerId, mission.pack, hash, p.sub, now],
+			);
+			const id = randomUUID();
+			await db.query(
+				`INSERT INTO content_assignments
+				   (workspace_id, id, private_release_id, learner_id, assigned_by, assigned_at, not_before, available_until, updated_at)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6)`,
+				[this.workspace, id, release, learnerId, p.sub, now, notBefore, availableUntil],
+			);
+			await this.audit(db, p.sub, "create_private", `${release}:learner:${learnerId}`);
+			return { id, version: 1 };
+		});
+	}
+
 	/** Changes the availability window; the target and publication never change. */
 	async update(p, id, expectedVersion, input) {
 		await this.directory.require(p, "content.assign", "assignment.update");
@@ -462,17 +550,20 @@ export class AssignmentStore {
 		if (!UUID.test(id ?? "")) fail("not_found");
 		return this.tx(async (db) => {
 			const now = await this.time(db);
-			const done = await db.query(
-				`UPDATE content_assignments
-				 SET revoked_at = $4, revoked_by = $3, updated_at = $4, version = version + 1
-				 WHERE workspace_id = $1 AND id = $2 AND assigned_by = $3 AND revoked_at IS NULL
-				 RETURNING id`,
-				[this.workspace, id, p.sub, now],
-			);
-			if (!done.rowCount) fail("not_found");
-			await this.audit(db, p.sub, "revoke", id);
+			await this.end(db, p, id, now);
 			return { id };
 		});
+	}
+	async end(db, p, id, now) {
+		const done = await db.query(
+			`UPDATE content_assignments
+			 SET revoked_at = $4, revoked_by = $3, updated_at = $4, version = version + 1
+			 WHERE workspace_id = $1 AND id = $2 AND assigned_by = $3 AND revoked_at IS NULL
+			 RETURNING id`,
+			[this.workspace, id, p.sub, now],
+		);
+		if (!done.rowCount) fail("not_found");
+		await this.audit(db, p.sub, "revoke", id);
 	}
 
 	/**
@@ -491,15 +582,16 @@ export class AssignmentStore {
 				`SELECT a.id AS "assignmentId", a.assigned_by AS "assignedBy",
 				   a.learner_id AS "learnerId", a.group_id AS "groupId",
 				   a.not_before AS "notBefore", a.available_until AS "availableUntil",
-				   p.id AS "publicationId", p.learning_object_id AS "objectId",
+				   p.id AS "publicationId", p.learning_object_id AS "objectId", p.private,
 				   p.revision, p.pack_version AS "version", p.pack_hash AS "publicationHash",
 				   p.pack, lo.title, lo.subject, lo.grade
 				 FROM content_assignments a
-				 JOIN content_publications p
-				   ON p.workspace_id = a.workspace_id AND p.id = a.publication_id AND p.state = 'active'
+				 JOIN assignment_sources p
+				   ON p.workspace_id = a.workspace_id AND p.id = coalesce(a.publication_id, a.private_release_id) AND p.state = 'active'
 				 JOIN learning_objects lo
 				   ON lo.workspace_id = p.workspace_id AND lo.id = p.learning_object_id
 				  AND lo.archived_at IS NULL
+				  AND (NOT p.private OR lo.owner_sub = a.assigned_by)
 				 WHERE a.workspace_id = $1 AND a.revoked_at IS NULL
 				   AND a.not_before <= $2
 				   AND (a.available_until IS NULL OR a.available_until > $2)
@@ -529,7 +621,9 @@ export class AssignmentStore {
 		for (const row of rows) {
 			const kind = row.learnerId ? "learner" : "group";
 			const target = row.learnerId ?? row.groupId;
-			if (!(await this.adultCanRead(row.assignedBy, kind, target))) continue;
+			if (!(await this.adultCanRead(row.assignedBy, kind, target, { private: row.private }))) continue;
+			// what the child gets is the copy that was given, also when its maker changes the mission later
+			if (row.private) Object.assign(row, (({ title, subject, grade }) => ({ title, subject, grade }))(row.pack.objects[0]));
 			if (!byPublication.has(row.publicationId)) {
 				const missions = row.pack?.objects?.[0]?.missions ?? [];
 				byPublication.set(row.publicationId, {
@@ -541,6 +635,8 @@ export class AssignmentStore {
 					title: row.title,
 					subject: row.subject,
 					grade: row.grade,
+					// made by the adult themself and not reviewed: the student's pages say so
+					private: row.private,
 					// what a student needs to choose (breinhap#136); never names or group data
 					assignmentId: row.assignmentId,
 					missions: missions.length,
@@ -566,8 +662,8 @@ export class AssignmentStore {
 		const { rows } = await this.pool.query(
 			`SELECT p.pack, a.assigned_by
 			 FROM content_assignments a
-			 JOIN content_publications p
-			   ON p.workspace_id = a.workspace_id AND p.id = a.publication_id AND p.state = 'active'
+			 JOIN assignment_sources p
+			   ON p.workspace_id = a.workspace_id AND p.id = coalesce(a.publication_id, a.private_release_id) AND p.state = 'active'
 			 WHERE a.workspace_id = $1 AND a.id = $2 AND a.revoked_at IS NULL`,
 			[this.workspace, assignmentId],
 		);

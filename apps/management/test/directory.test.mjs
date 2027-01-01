@@ -241,7 +241,7 @@ test("learner profiles hold a short name and a school year only; markup and cont
 	);
 	assert.deepEqual(
 		rows.map((row) => row.column_name),
-		["id", "workspace_id", "display_name", "school_year", "created_by", "created_at", "archived_at"],
+		["id", "workspace_id", "display_name", "school_year", "created_by", "created_at", "archived_at", "added_by_parent"],
 	);
 });
 

@@ -104,6 +104,9 @@ async function stack({ withDirectory = true } = {}) {
 	return { store, directory, login, call };
 }
 
+/** A page without its random tokens, which can spell a name. */
+const visible = (html) => html.replace(/value="[^"]*"/g, "");
+
 test("administrators manage learners, groups and links; the linked teacher then sees only that group", async () => {
 	const s = await stack();
 	const boss = await s.login("admin");
@@ -128,13 +131,13 @@ test("administrators manage learners, groups and links; the linked teacher then 
 	const mine = await s.call("/leerlingen", { cookie: teacher.cookie });
 	assert.equal(mine.status, 200);
 	assert.match(mine.body, /Ann/);
-	assert.doesNotMatch(mine.body, /Bo\b/);
+	assert.doesNotMatch(visible(mine.body), /Bo\b/);
 
 	const parent = await s.login("parent");
 	const none = await s.call("/leerlingen", { cookie: parent.cookie });
 	assert.equal(none.status, 200);
-	assert.doesNotMatch(none.body, /Ann|Bo\b/);
-	assert.match(none.body, /Je kind staat hier nog niet/);
+	assert.doesNotMatch(visible(none.body), /Ann|Bo\b/);
+	assert.match(none.body, /Voeg eerst je kind toe/);
 });
 
 test("a link code is made on the pages, shown once, and the administrator can end the link (breinhap#134)", async () => {

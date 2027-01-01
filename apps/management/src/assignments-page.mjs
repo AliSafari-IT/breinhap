@@ -18,7 +18,7 @@ const targetLabel = (row) =>
 		: row.learnerName ?? tr("Onbekende leerling");
 
 const publicationLabel = (row) =>
-	tr("{0} · revisie {1} (packversie {2})", row.title, row.revision, row.publicationVersion ?? row.version);
+	row.private ? tr("{0} · je eigen missie, privé", row.title) : tr("{0} · revisie {1} (packversie {2})", row.title, row.revision, row.publicationVersion ?? row.version);
 
 /** Per assignment: how many are done, and per learner it reaches now, the state and its day. */
 function progressCell(row) {

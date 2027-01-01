@@ -32,7 +32,7 @@ pnpm --filter @breinhap/mobile exec expo install <pkg>   # add native deps with 
 ## Rules that matter
 
 - **Content is data.** The app renders `LearningObject`s and knows nothing about subjects. Change the schema in `packages/content` and bump `SCHEMA_VERSION` on breaking changes.
-- **AI never grades or decides.** Picking, scoring and review scheduling are deterministic (`pickMission`), to stay out of the EU AI Act's high-risk category. AI may draft content; only `review.status: "reviewed"` content reaches students (drafts show in dev builds only).
+- **AI never grades or decides.** Picking, scoring and review scheduling are deterministic (`pickMission`), to stay out of the EU AI Act's high-risk category. AI may draft content; only `review.status: "reviewed"` content reaches students (drafts show in dev builds only). One exception, in management only: a parent may give their own unreviewed mission privately to their own child, labelled as such (`private_releases`, never `content_publications`).
 - **Never collect a diagnosis** or other health data; no ads, no third-party analytics or tracking SDKs. Settings stay on the device.
 - **Predictability is a feature.** Every mission is Opwarmen → Leren → Doen → Check. No streaks, lives or time pressure; feedback says "Klopt." / "Nog niet." with the explanation.
 - **Style:** the ASafariM OS look (charcoal header, cool light-blue light theme with navy actions, charcoal dark theme with light-blue accents, theme toggle). No beige. Colours live in `apps/mobile/src/theme/tokens.ts` and `apps/site/src/theme.css` (a copy of asafarim-os `packages/theme/theme.css`).

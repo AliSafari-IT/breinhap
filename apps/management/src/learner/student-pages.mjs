@@ -71,7 +71,7 @@ export function minePage(lang, { csrf, catalogue = false, assignments = [], stat
 		? `<ul class="catalogue">${sorted
 				.map(
 					(row) =>
-						`<li class="card"><h2><a href="/p/mijn/${esc(row.assignmentId)}">${esc(row.title)}</a></h2><p class="muted">${esc(subjectName(lang, row.subject))} · ${esc(t(lang, "yearN", row.grade))} · ${esc(t(lang, "missionCount", row.missions, row.minutes))}</p>${row.availableUntil ? due(lang, row.availableUntil) : ""}${status.has(row.assignmentId) ? `<p><span class="badge">${esc(t(lang, STATUS[status.get(row.assignmentId)]))}</span></p>` : ""}</li>`,
+						`<li class="card"><h2><a href="/p/mijn/${esc(row.assignmentId)}">${esc(row.title)}</a></h2><p class="muted">${esc(subjectName(lang, row.subject))} · ${esc(t(lang, "yearN", row.grade))} · ${esc(t(lang, "missionCount", row.missions, row.minutes))}</p>${row.private ? `<p class="muted">${esc(t(lang, "stOwnMade"))}</p>` : ""}${row.availableUntil ? due(lang, row.availableUntil) : ""}${status.has(row.assignmentId) ? `<p><span class="badge">${esc(t(lang, STATUS[status.get(row.assignmentId)]))}</span></p>` : ""}</li>`,
 				)
 				.join("")}</ul>`
 		: `<p class="notice" role="status">${esc(t(lang, "stNothingYet"))}</p>`;
@@ -115,7 +115,7 @@ export function assignmentPage(lang, { csrf, assignment, progress = null }) {
 	const action = `/p/mijn/${esc(assignment.assignmentId)}`;
 	const object = assignment.object;
 	const missions = object.missions.map((m, i) => missionCard(lang, action, csrf, m, i, progress)).join("");
-	const from = assignment.assignedRole ? `<p class="muted">${esc(t(lang, FROM[assignment.assignedRole] ?? "stFromTeacher"))}</p>` : "";
+	const from = assignment.private ? `<p class="notice" role="note">${esc(t(lang, "stOwnMade"))}</p>` : assignment.assignedRole ? `<p class="muted">${esc(t(lang, FROM[assignment.assignedRole] ?? "stFromTeacher"))}</p>` : "";
 	return layout(
 		lang,
 		assignment.title,
