@@ -323,7 +323,10 @@ export class ContentStore {
 			   latest.revision AS "latestRevision", latest.decision AS "latestDecision",
 			   latest.submitted_at AS "latestSubmittedAt", latest.source_version AS "latestSourceVersion",
 			   published.id AS "publicationId", published.revision AS "publicationRevision", published.pack_version AS "publicationVersion",
-			   published.state AS "publicationState"
+			   published.state AS "publicationState",
+			   EXISTS (SELECT 1 FROM private_releases r JOIN content_assignments a ON a.workspace_id = r.workspace_id AND a.private_release_id = r.id
+			            WHERE r.workspace_id = lo.workspace_id AND r.learning_object_id = lo.id AND a.revoked_at IS NULL
+			              AND (a.available_until IS NULL OR a.available_until > now())) AS "privatelyGiven"
 			 FROM learning_objects lo JOIN learning_object_drafts d ON d.workspace_id = lo.workspace_id AND d.learning_object_id = lo.id
 			 LEFT JOIN LATERAL (
 			   SELECT r.revision, r.source_version, v.decision, s.submitted_at
@@ -575,6 +578,15 @@ export class ContentStore {
 			await db.query(
 				"UPDATE learning_objects SET archived_at = now() WHERE workspace_id = $1 AND id = $2",
 				[this.workspace, id],
+			);
+			// what its maker gave privately ends with it (breinhap#156); a publication is a publisher's to end
+			await db.query(
+				`UPDATE content_assignments a
+				 SET revoked_at = greatest(now(), a.assigned_at), revoked_by = $3, updated_at = greatest(now(), a.updated_at), version = a.version + 1
+				 FROM private_releases r
+				 WHERE a.workspace_id = $1 AND r.workspace_id = a.workspace_id AND r.id = a.private_release_id
+				   AND r.learning_object_id = $2 AND a.revoked_at IS NULL`,
+				[this.workspace, id, principal.sub],
 			);
 			await this.directory.audit(principal.sub, "content.archive", id, "done", db);
 		});

@@ -13,6 +13,9 @@ import { ContentStore } from "../src/content.mjs";
 import { dayEnd, dayOf, dayStart } from "../src/dates.mjs";
 import { migrate } from "../src/db.mjs";
 import { Directory } from "../src/directory.mjs";
+import { LearnerAccounts } from "../src/learner-accounts.mjs";
+import { assignmentPage, minePage } from "../src/learner/student-pages.mjs";
+import { ProgressStore } from "../src/progress.mjs";
 import { createIdentity, ORIGIN } from "../src/identity.mjs";
 import { PublishingStore } from "../src/publishing.mjs";
 import { createManagementServer } from "../src/server.mjs";
@@ -59,6 +62,7 @@ async function world() {
 	const content = new ContentStore({ directory });
 	const publishing = new PublishingStore({ content });
 	const assignments = new AssignmentStore({ directory, membership: (sub) => store.membership(sub) });
+	const learnerAccounts = new LearnerAccounts({ directory, membership: (sub) => store.membership(sub) });
 	const ann = await directory.createLearner(boss, { displayName: "Ann", schoolYear: 3 });
 	const bo = await directory.createLearner(boss, { displayName: "Bo", schoolYear: 2 });
 	const klas = await directory.createGroup(boss, { name: "3A" });
@@ -81,7 +85,7 @@ async function world() {
 	await content.review(as("papa", "parent"), id, 1, "approved");
 	const publication = (await publishing.publish(teacher, id, 1)).id;
 
-	const server = createManagementServer({ identity, directory, content, publishing, assignments });
+	const server = createManagementServer({ identity, directory, content, publishing, assignments, learnerAccounts });
 	servers.push(server);
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const raw = (path, { method = "GET", cookie = "", body, headers = {} } = {}) =>
@@ -109,7 +113,7 @@ async function world() {
 			post: (path, form = {}) => raw(path, { method: "POST", cookie, body: new URLSearchParams({ csrf, ...form }).toString() }),
 		};
 	}
-	return { store, directory, content, assignments, publishing, publication, objectId: id, ann, bo, klas, bijles, links, raw, ...browser };
+	return { store, learnerAccounts, directory, content, assignments, publishing, publication, objectId: id, ann, bo, klas, bijles, links, raw, ...browser };
 }
 
 const today = () => dayOf(new Date());
@@ -177,8 +181,8 @@ test("home: a parent, a tutor and a teacher use the same page, each with their o
 	}
 	// somebody without a child reads what is missing, who solves it and what they can do now
 	const empty = await w.nieuw.get("/");
-	assert.match(empty.body, /Je kind staat hier nog niet/);
-	assert.match(empty.body, /Een beheerder van Breinhap maakt een profiel/);
+	assert.match(empty.body, /Voeg eerst je kind toe[\s\S]*href="\/kinderen\/nieuw"/);
+	for (const who of [w.tutor, w.teacher]) assert.doesNotMatch((await who.get("/")).body, /\/kinderen/, "only a parent adds learners");
 	assert.match(empty.body, /href="\/geven"[\s\S]*href="\/maken"/);
 	// the administrator keeps their own home and menu, and gives no work
 	const office = await w.admin.get("/");
@@ -360,11 +364,227 @@ test("the checks of a step name the field that needs attention", () => {
 	assert.deepEqual(found({ "missions.0.minutes": "9" }), ["missions.0.minutes"]);
 });
 
+/** A finished mission of this adult, as a learning object id. */
+async function finished(who, over) {
+	const base = await make(who, over);
+	const last = await who.get(`${base}/klaar`);
+	return new URL((await who.post(`${base}/klaar`, { versie: version(last.body) })).location, ORIGIN).searchParams.get("klaar");
+}
+const hashOn = (html) => /name="versie" value="([A-Za-z0-9_-]{43})"/.exec(html)?.[1];
+const gone = (promise, code = "not_found") => assert.rejects(promise, (error) => error.code === code || assert.fail(`${error.code}: ${error.message}`));
+const childId = async (w, sub, name) => (await w.directory.linkedLearners(as(sub, "parent"))).find((l) => l.displayName === name)?.id;
+
+test("a parent adds, changes and removes their own child, and nobody else's", async () => {
+	const w = await world();
+	assert.match((await w.nieuw.get("/kinderen/nieuw")).body, /Vul geen achternaam, school, diagnose/);
+	for (const wrong of [{ naam: "", jaar: "3" }, { naam: "Cas", jaar: "9" }, { naam: "<b>", jaar: "3" }, { naam: "x".repeat(41), jaar: "3" }, { naam: "Cas" }])
+		assert.equal((await w.nieuw.post("/kinderen/nieuw", wrong)).status, 422);
+	assert.equal((await w.nieuw.post("/kinderen/nieuw", { naam: "Cas", jaar: "3" })).location, "/?toegevoegd=1");
+	const cas = await childId(w, "nieuw", "Cas");
+	assert.match((await w.nieuw.get("/?toegevoegd=1")).body, /Je kind is toegevoegd[\s\S]*<h2>Cas<\/h2>/);
+	// the child can have a reviewed mission and a link code right away, without an administrator
+	assert.equal((await w.nieuw.post("/geven", { publicatie: w.publication, voor: `learner:${cas}`, vanaf: "", tot: "" })).status, 303);
+	const code = (await w.learnerAccounts.createCode(as("nieuw", "parent"), cas)).code;
+	assert.equal(await w.learnerAccounts.redeem("student-cas", code), cas);
+	assert.equal((await w.assignments.availableForLearner(cas)).length, 1);
+
+	// no other adult sees it, changes it or takes it away, and it is the same "not found" as an unknown one
+	const unknown = await w.mama.get(`/kinderen/${NOBODY}`);
+	for (const who of [w.mama, w.tutor, w.teacher]) {
+		for (const path of [`/kinderen/${cas}`, `/kinderen/${w.ann}`]) assert.equal((await who.get(path)).status, 404, path);
+		assert.equal((await who.post(`/kinderen/${cas}`, { naam: "X", jaar: "1" })).status, 404);
+		assert.equal((await who.post(`/kinderen/${cas}/weg`, { zeker: "1" })).status, 404);
+		assert.doesNotMatch((await who.get("/")).body, /\bCas\b/);
+	}
+	const main = (html) => html.slice(html.indexOf("<main"));
+	assert.equal(main((await w.mama.get(`/kinderen/${cas}`)).body), main(unknown.body));
+	for (const who of [w.tutor, w.teacher]) assert.equal((await who.post("/kinderen/nieuw", { naam: "X", jaar: "1" })).status, 404);
+	assert.equal((await w.admin.get("/kinderen/nieuw")).status, 403);
+	for (const role of ["tutor", "teacher", "admin"]) await gone(w.directory.addOwnChild(as(role, role), { displayName: "X", schoolYear: 1 }), "forbidden");
+	assert.equal((await w.raw("/kinderen/nieuw", { method: "POST", cookie: w.nieuw.cookie, body: "csrf=forged&naam=X&jaar=1" })).status, 403);
+
+	assert.equal((await w.nieuw.post(`/kinderen/${cas}`, { naam: "Casper", jaar: "4" })).location, "/?gewijzigd=1");
+	assert.match((await w.nieuw.get("/")).body, /<h2>Casper<\/h2><p class="muted">4de middelbaar/);
+	// somebody else works with the child too: an administrator decides
+	const link = await w.directory.link(boss, as("tutor", "tutor"), { learnerId: cas });
+	assert.equal((await w.nieuw.post(`/kinderen/${cas}/weg`, { zeker: "1" })).status, 409);
+	assert.equal((await w.nieuw.post(`/kinderen/${cas}`, { naam: "Iemand", jaar: "1" })).status, 409);
+	const shared = main((await w.nieuw.get(`/kinderen/${cas}`)).body);
+	assert.match(shared, /Casper[\s\S]*Vraag een beheerder/);
+	assert.ok(!shared.includes("<form"));
+	await w.directory.unlink(boss, link);
+	// a link being added at that very moment counts too: nothing is erased
+	const other = await pool.connect();
+	try {
+		await other.query("BEGIN");
+		await other.query("INSERT INTO adult_links (workspace_id, adult_sub, learner_id, granted_by) VALUES ($1, 'tutor', $2, 'admin')", [w.directory.workspace, cas]);
+		const removal = gone(w.directory.archiveOwnChild(as("nieuw", "parent"), cas), "shared");
+		for (let i = 0; i < 100 && !(await pool.query("SELECT 1 FROM pg_locks WHERE NOT granted")).rowCount; i++) await new Promise((done) => setTimeout(done, 20));
+		await other.query("COMMIT");
+		await removal;
+		await other.query("DELETE FROM adult_links WHERE learner_id = $1 AND adult_sub = 'tutor' AND revoked_at IS NULL", [cas]);
+	} finally {
+		other.release();
+	}
+	assert.equal((await w.nieuw.post(`/kinderen/${cas}/weg`)).status, 422);
+	assert.equal((await w.nieuw.post(`/kinderen/${cas}/weg`, { zeker: "1" })).location, "/?verwijderd=1");
+	assert.deepEqual(await w.assignments.availableForLearner(cas), []);
+	assert.equal(await w.learnerAccounts.linkedLearner("student-cas"), null);
+	assert.equal((await pool.query("SELECT display_name FROM learners WHERE id = $1", [cas])).rows[0].display_name, "-", "the name is erased");
+
+	// at most six, also from two tabs at once; a removed child does not count
+	const six = await Promise.all(Array.from({ length: 8 }, (_, i) => w.nieuw.post("/kinderen/nieuw", { naam: `Kind ${i}`, jaar: "1" })));
+	assert.deepEqual(six.map((r) => r.status).sort(), [303, 303, 303, 303, 303, 303, 409, 409]);
+	// the student's account is free for the new profile
+	const again = (await w.directory.linkedLearners(as("nieuw", "parent")))[0].id;
+	assert.equal(await w.learnerAccounts.redeem("student-cas", (await w.learnerAccounts.createCode(as("nieuw", "parent"), again)).code), again);
+
+	// the database itself refuses any other self-made link
+	for (const [sub, column, id] of [["nieuw", "learner_id", w.ann], ["teacher", "group_id", w.klas]])
+		await assert.rejects(pool.query(`INSERT INTO adult_links (workspace_id, adult_sub, ${column}, granted_by) VALUES ($1, $2, $3, $2)`, [w.directory.workspace, sub, id]), /self-link check/);
+	// and a role change ends what the role allowed
+	await gone(w.directory.ownChild(as("nieuw", "tutor"), again), "forbidden");
+});
+
+test("a parent gives their own mission to their own child: only after reading it, and only that child gets it", async () => {
+	const w = await world();
+	const id = await finished(w.mama);
+	const voor = `learner:${w.ann}`;
+	assert.match((await w.mama.get("/bibliotheek")).body, new RegExp(`Breuken optellen[\\s\\S]*href="/geven/voor\\?eigen=${id}"`));
+	assert.match((await w.mama.get(`/geven?voor=${voor}`)).body, /niet nagekeken door Breinhap[\s\S]*Breuken optellen/);
+	const state = { eigen: id, voor, vanaf: today(), tot: "" };
+	const check = await w.mama.get(`/geven/nakijken?${new URLSearchParams(state)}`);
+	assert.equal(check.status, 200);
+	assert.match(check.body, /Niemand van Breinhap keek deze missie na\. Alleen Ann/);
+	const versie = hashOn(check.body);
+	const unread = await w.mama.post("/geven", { ...state, versie });
+	assert.equal(unread.status, 422);
+	assert.match(unread.body, /Vink aan dat je de hele missie gelezen hebt/);
+	// changed after it was read: read it again
+	const draft = await w.content.get(as("mama", "parent"), id);
+	await w.content.update(as("mama", "parent"), id, draft.version, { ...draft.content, title: "Breuken, versie twee" }, draft.sources);
+	// also when the change is made while trying it out: the trial starts again
+	const onward = await w.mama.get(`/geven/nakijken?${new URLSearchParams({ ...state, versie, pagina: "1" })}`);
+	assert.equal(onward.status, 409);
+	assert.match(onward.body, /intussen gewijzigd/);
+	assert.ok(onward.body.includes(`versie=${hashOn(onward.body)}`) && !onward.body.includes(versie));
+	const stale = await w.mama.post("/geven", { ...state, versie, gelezen: "1" });
+	assert.equal(stale.status, 409);
+	assert.match(stale.body, /intussen gewijzigd[\s\S]*(?<!checked)> Ik heb de hele missie gelezen/);
+	assert.deepEqual(await w.assignments.availableForLearner(w.ann), [], "nothing is given yet");
+	const now = hashOn(stale.body);
+	assert.equal((await w.mama.post("/geven", { ...state, versie: now, gelezen: "1" })).location, "/?gegeven=1");
+	assert.equal((await w.mama.post("/geven", { ...state, versie: now, gelezen: "1" })).status, 409, "given once");
+
+	// the child gets exactly this mission, with the label, in every language
+	const [entry, ...rest] = await w.assignments.availableForLearner(w.ann);
+	assert.equal(rest.length, 0);
+	assert.equal(entry.title, "Breuken, versie twee");
+	const work = await w.assignments.assignmentForLearner(w.ann, entry.assignmentId);
+	assert.ok(!("sources" in work.object) && !("review" in work.object));
+	for (const [lang, label] of Object.entries({ nl: "Gemaakt door je ouder, niet nagekeken door Breinhap.", en: "Made by your parent, not reviewed by Breinhap.", fr: "Créé par votre parent, non vérifié par Breinhap.", de: "Von deinem Elternteil erstellt, nicht von Breinhap geprüft." }))
+		for (const html of [minePage(lang, { csrf: "x", assignments: [entry] }), assignmentPage(lang, { csrf: "x", assignment: work })]) assert.ok(html.includes(label), lang);
+
+	// and nobody else: not another child, a group, another adult, the publisher, the administrator or the public
+	assert.deepEqual(await w.assignments.availableForLearner(w.bo), []);
+	await gone(w.assignments.assignmentForLearner(w.bo, entry.assignmentId));
+	for (const [who, role] of [["papa", "parent"], ["tutor", "tutor"], ["teacher", "teacher"]])
+		for (const rows of [await w.assignments.publications(as(who, role)), await w.assignments.listWithStatus(as(who, role))]) assert.ok(!JSON.stringify(rows).includes("Breuken"), who);
+	assert.ok(!JSON.stringify(await w.assignments.publications(as("mama", "parent"))).includes("Breuken"));
+	assert.ok(!JSON.stringify([await w.publishing.candidates(as("teacher", "teacher")), await w.publishing.listingCandidates(boss), await w.publishing.publicCatalog(), await w.assignments.statusCounts(boss)]).includes("Breuken"));
+	await gone(w.assignments.publication(as("papa", "parent"), entry.publicationId));
+	await gone(w.assignments.assign(as("papa", "parent"), { publicationId: entry.publicationId, audienceKind: "learner", audienceId: w.bo }));
+	await gone(w.assignments.update(as("papa", "parent"), entry.assignmentId, 1, { availableUntil: null }));
+	await gone(w.assignments.revoke(as("tutor", "tutor"), entry.assignmentId));
+	for (const who of [w.papa, w.tutor, w.teacher]) assert.equal((await who.get(`/geven/voor?eigen=${id}`)).status, 404);
+
+	// the child's progress is the same as for any mission
+	const progress = new ProgressStore({ directory: w.directory });
+	await progress.begin(w.ann, entry.assignmentId, work.object.missions[0].id, work.publicationHash);
+	assert.match((await w.mama.get("/voortgang")).body, /Breuken, versie twee: <span class="state pending">bezig sinds/);
+	// what the child has does not change when its maker goes on with it, until it is given again
+	const second = await w.content.get(as("mama", "parent"), id);
+	await w.content.update(as("mama", "parent"), id, second.version, { ...second.content, title: "Breuken, versie drie", grade: second.content.grade === 1 ? 2 : 1 }, second.sources);
+	const listed = (await w.assignments.list(as("mama", "parent"))).find((row) => row.private);
+	assert.deepEqual([listed.title, listed.grade], ["Breuken, versie twee", second.content.grade], "the list shows what was given");
+	assert.equal((await w.assignments.availableForLearner(w.ann))[0].title, "Breuken, versie twee");
+	const third = hashOn((await w.mama.get(`/geven/nakijken?${new URLSearchParams(state)}`)).body);
+	assert.equal((await w.mama.post("/geven", { ...state, versie: third, gelezen: "1" })).status, 303);
+	const after = await w.assignments.availableForLearner(w.ann);
+	assert.deepEqual(after.map((row) => row.title), ["Breuken, versie drie"], "the earlier version is withdrawn");
+	// withdrawing it ends access on the next request
+	assert.match((await w.mama.get("/bibliotheek/toewijzen")).body, /Breuken, versie drie · je eigen missie, privé/);
+	assert.equal((await w.mama.post(`/bibliotheek/toewijzen/${after[0].assignmentId}/intrekken`)).status, 303);
+	assert.deepEqual(await w.assignments.availableForLearner(w.ann), []);
+	// progress of a withdrawn private mission is swept like any other
+	await w.learnerAccounts.redeem("student-ann", (await w.learnerAccounts.createCode(as("mama", "parent"), w.ann)).code);
+	assert.equal((await progress.retain()).progress, 0, "kept for 90 days");
+	assert.equal((await new ProgressStore({ directory: w.directory, clock: () => Date.now() + 91 * 86400_000 }).retain()).progress, 1);
+});
+
+test("a private mission goes nowhere else, whichever way it is asked, and ends with the link, the role, the membership or the mission", async () => {
+	const w = await world();
+	const mama = as("mama", "parent");
+	const id = await finished(w.mama);
+	const { hash } = await w.assignments.privateMission(mama, id);
+	const give = (p, over = {}) => w.assignments.assignPrivate(p, { objectId: id, learnerId: w.ann, hash, confirmed: true, ...over });
+	await gone(give(mama, { learnerId: w.bo })); // another family's child
+	await gone(give(mama, { learnerId: w.klas })); // a group
+	await gone(give(as("papa", "parent"), { learnerId: w.bo })); // somebody else's mission
+	for (const role of ["tutor", "teacher", "admin"]) await gone(give(as(role, role)), "forbidden");
+	assert.equal((await w.mama.post("/geven", { eigen: id, voor: `group:${w.klas}`, versie: hash, gelezen: "1" })).status, 404);
+	assert.equal((await w.mama.post("/geven", { eigen: id, publicatie: w.publication, voor: `learner:${w.ann}`, versie: hash, gelezen: "1" })).status, 404);
+
+	const { id: assignment } = await give(mama);
+	const ws = w.directory.workspace;
+	const release = (await pool.query("SELECT private_release_id AS id FROM content_assignments WHERE id = $1", [assignment])).rows[0].id;
+	// the database holds the same line for any code that comes later
+	const insert = (columns, values) => pool.query(`INSERT INTO content_assignments (workspace_id, id, ${columns}, not_before) VALUES ($1, gen_random_uuid(), ${values.map((_, i) => `$${i + 2}`).join(", ")}, now())`, [ws, ...values]);
+	await assert.rejects(insert("private_release_id, learner_id, assigned_by", [release, w.bo, "mama"]), /only for its own learner/);
+	await assert.rejects(insert("private_release_id, learner_id, assigned_by", [release, w.ann, "tutor"]), /only for its own learner/);
+	await assert.rejects(insert("private_release_id, group_id, assigned_by", [release, w.klas, "mama"]));
+	await assert.rejects(insert("private_release_id, publication_id, learner_id, assigned_by", [release, w.publication, w.ann, "mama"]));
+	await assert.rejects(insert("publication_id, learner_id, assigned_by", [release, w.ann, "mama"]), /active publication/);
+	await assert.rejects(pool.query("UPDATE private_releases SET learner_id = $2 WHERE id = $1", [release, w.bo]), /never changes/);
+
+	const reaches = async () => (await w.assignments.availableForLearner(w.ann)).length;
+	assert.equal(await reaches(), 1);
+	// another role, even one that may still be linked to this child, no longer gives unreviewed work
+	const membership = w.assignments.membership;
+	w.assignments.membership = async (sub) => ({ ...(await membership(sub)), role: "breinhap.tutor" });
+	assert.equal(await reaches(), 0);
+	w.assignments.membership = membership;
+	assert.equal(await reaches(), 1);
+	await w.content.archive(mama, id);
+	assert.equal(await reaches(), 0);
+
+	const second = await finished(w.mama);
+	const { hash: other } = await w.assignments.privateMission(mama, second);
+	await give(mama, { objectId: second, hash: other });
+	assert.equal(await reaches(), 1);
+	await w.directory.unlink(boss, w.links.mama);
+	assert.equal(await reaches(), 0);
+	w.links.mama = await w.directory.link(boss, mama, { learnerId: w.ann });
+	assert.equal(await reaches(), 1);
+	await w.store.revokeMember("mama");
+	assert.equal(await reaches(), 0);
+});
+
+/** Mama also has a child she added herself, and an own mission that Ann already has. */
+async function family(w) {
+	w.child = await w.directory.addOwnChild(as("mama", "parent"), { displayName: "Dré", schoolYear: 1 });
+	w.own = await finished(w.mama);
+	const { hash } = await w.assignments.privateMission(as("mama", "parent"), w.own);
+	await w.assignments.assignPrivate(as("mama", "parent"), { objectId: w.own, learnerId: w.ann, hash, confirmed: true });
+}
 const PAGES = (w) => [
 	"/",
 	`/geven?voor=learner:${w.ann}`,
 	`/geven/voor?voor=learner:${w.ann}&publicatie=${w.publication}`,
 	`/geven/nakijken?voor=learner:${w.ann}&publicatie=${w.publication}&vanaf=${today()}&tot=`,
+	"/kinderen/nieuw",
+	...(w.child ? [`/kinderen/${w.child}`] : []),
+	...(w.own ? [`/geven/voor?eigen=${w.own}`, `/geven/nakijken?eigen=${w.own}&voor=learner:${w.ann}&vanaf=${today()}&tot=`] : []),
 	"/maken",
 	"/bibliotheek",
 	"/voortgang",
@@ -376,6 +596,7 @@ test("every studio page exists in four languages, without scripts or styles in t
 	const w = await world();
 	await w.assignments.assign(as("mama", "parent"), { publicationId: w.publication, audienceKind: "learner", audienceId: w.ann });
 	const base = await make(w.mama);
+	await family(w);
 	const pages = [...PAGES(w), ...["begin", "opwarmen", "leren", "doen", "check", "klaar", "voorbeeld"].map((s) => `${base}/${s}`)];
 	const titles = { nl: "Mijn kinderen", fr: "Mes enfants", en: "My children", de: "Meine Kinder" };
 	for (const lang of Object.keys(titles))
@@ -386,13 +607,14 @@ test("every studio page exists in four languages, without scripts or styles in t
 			assert.ok(page.body.includes(titles[lang]), `${lang} ${path}: the menu`);
 			assert.doesNotMatch(page.body, /<script>|<style|\sstyle="/i);
 			assert.doesNotMatch(page.body, /undefined|\[object|\{\d\}/, `${lang} ${path}`);
-			if (lang !== "nl") assert.doesNotMatch(page.body, /Missie geven|Mijn inhoud|Volgende|Opwarmen|>Leren<|niet begonnen|Voortgang/, `${lang} ${path}`);
+			if (lang !== "nl") assert.doesNotMatch(page.body, /Missie geven|Mijn inhoud|Volgende|Opwarmen|>Leren<|niet begonnen|Voortgang|Kind toevoegen|privé\b(?!e)|nagekeken/, `${lang} ${path}`);
 		}
 });
 
 test("browser: keyboard only, without JavaScript, from 320 px, in light and dark", async () => {
 	const w = await world();
 	const base = await make(w.mama);
+	await family(w);
 	const browser = await chromium.launch({ headless: true });
 	try {
 		for (const [width, colorScheme] of [[320, "light"], [320, "dark"], [1280, "dark"]]) {

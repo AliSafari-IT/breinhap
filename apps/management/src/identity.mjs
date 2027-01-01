@@ -34,7 +34,7 @@ export function safeNext(value) {
 	const path = url.pathname;
 	if (url.origin !== ORIGIN || !(path === "/" || path === "/beheer" ||
 		path.startsWith("/beheer/") || path.startsWith("/bibliotheek") ||
-		path === "/uitnodiging/bevestigen" || path === "/instellingen" || /^\/(?:leerlingen|geven|maken|voortgang)(?:\/|$)/.test(path))) return "/";
+		path === "/uitnodiging/bevestigen" || path === "/instellingen" || /^\/(?:leerlingen|kinderen|geven|maken|voortgang)(?:\/|$)/.test(path))) return "/";
 	return `${path}${url.search}${url.hash}`;
 }
 /**

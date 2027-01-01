@@ -116,8 +116,13 @@ export async function handleLibrary(req, url, { identity, content, publishing, a
 		return guard(async () => {
 			const asked = url.searchParams;
 			const done = ID.test(asked.get("klaar") ?? "");
+			const privateContent = audienceOf(principal.role)?.privateContent === true;
 			const feedback = done
-				? notice(tr("De missie is bewaard. Laat ze nakijken als ze af is; daarna kan ze gepubliceerd en gegeven worden."))
+				? notice(
+						privateContent
+							? `${tr("De missie is bewaard.")} <a href="/geven/voor?eigen=${asked.get("klaar")}">${tr("Aan mijn kind geven")}</a>`
+							: tr("De missie is bewaard. Laat ze nakijken als ze af is; daarna kan ze gepubliceerd en gegeven worden."),
+					)
 				: asked.get("bewaard") === "1"
 					? notice(tr("Bewaard. Je kunt later verder."))
 					: asked.get("weggegooid") === "1"
@@ -135,7 +140,7 @@ export async function handleLibrary(req, url, { identity, content, publishing, a
 			]);
 			const canReview = await content.directory.can(principal, "content.review");
 			const pending = canReview ? (await content.reviewQueue(principal)).length : 0;
-			return { status: 200, title: tr("Mijn inhoud"), body: myContentPage({ objects, drafts: making, packs, filter, csrf, notice: feedback, canReview, canPublish, canAssign, pending }), active: "/bibliotheek" };
+			return { status: 200, title: tr("Mijn inhoud"), body: myContentPage({ objects, drafts: making, packs, filter, csrf, notice: feedback, canReview, canPublish, canAssign, privateContent, pending }), active: "/bibliotheek" };
 		});
 	}
 

@@ -922,3 +922,11 @@ ol.steps a {
 .field textarea {
 	font: inherit;
 }
+/* one checkbox with its sentence next to it (breinhap#156) */
+.management-body label.option input[type="checkbox"] {
+	flex: none;
+	width: 1.25rem;
+	min-height: 0;
+	height: 1.25rem;
+	margin: 0;
+}
