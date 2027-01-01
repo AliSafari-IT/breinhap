@@ -309,6 +309,12 @@ const M = {
 	stDue: ["Tot en met {0}", "Until {0}", "Jusqu’au {0}", "Bis {0}"],
 	stFromTeacher: ["Van je leerkracht", "From your teacher", "De votre enseignant", "Von deiner Lehrkraft"],
 	stFromParent: ["Van je ouder", "From your parent", "De votre parent", "Von deinem Elternteil"],
+	stOwnMade: [
+		"Gemaakt door je ouder, niet nagekeken door Breinhap.",
+		"Made by your parent, not reviewed by Breinhap.",
+		"Créé par votre parent, non vérifié par Breinhap.",
+		"Von deinem Elternteil erstellt, nicht von Breinhap geprüft.",
+	],
 	stFromTutor: ["Van je begeleider", "From your tutor", "De votre accompagnateur", "Von deiner Begleitperson"],
 	// breinhap#36/#137: answers stay the student's own; the assigning adult sees started / finished and the day
 	stPrivate: [

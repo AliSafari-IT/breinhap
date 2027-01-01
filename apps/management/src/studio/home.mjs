@@ -32,11 +32,11 @@ function learnerCard(learner, rows, states, words, csrf) {
 	return `<li class="studio-card"><h2>${esc(learner.displayName)}</h2><p class="muted">${YEAR(learner.schoolYear)}</p>
 <h3>${tr("Nu open")}</h3>${
 		open.length
-			? `<ul>${open.map(({ row, own }) => `<li>${esc(row.title)}: ${status(row.state === "scheduled" ? assignmentState(row.state) : progressStatus(own))}<br><small>${periodText(row)}</small></li>`).join("")}</ul>`
+			? `<ul>${open.map(({ row, own }) => `<li>${esc(row.title)}${row.private ? ` <small>(${tr("privé")})</small>` : ""}: ${status(row.state === "scheduled" ? assignmentState(row.state) : progressStatus(own))}<br><small>${periodText(row)}</small></li>`).join("")}</ul>`
 			: `<p>${tr("Geen open missies.")}</p>`
 	}<p>${tr("Klaar: {0}", done.length)}</p>
 <p>${give(`learner:${learner.id}`, learner.displayName)}</p>
-<details><summary>${words.account}: ${label}</summary><p>${CODE_HELP()}</p>${forms}</details></li>`;
+<details><summary>${words.account}: ${label}</summary><p>${CODE_HELP()}</p>${forms}</details>${learner.own ? `<p>${link(`/kinderen/${learner.id}`, `${tr("Naam of jaar wijzigen")}<span class="visually-hidden">: ${esc(learner.displayName)}</span>`)}</p>` : ""}</li>`;
 }
 
 function groupCard(group, members, rows, states, words, csrf) {
@@ -64,13 +64,14 @@ export function homePage({ audience, learners, groups, members, states, rows, cs
 	const closed = studentSignIn
 		? ""
 		: `<div class="notice" role="note"><p>${tr("Leerlingen kunnen zich nog niet aanmelden op breinhap.com. Je kunt missies al klaarzetten; ze verschijnen zodra dat opengaat.")}</p></div>`;
+	const add = audience.addsLearners ? `<p>${link("/kinderen/nieuw", tr("Kind toevoegen"), "action")}</p>` : "";
 	if (!learners.length && !groups.length)
-		return `${notice}<section class="card"><h2>${words.emptyTitle}</h2><p>${words.emptyText}</p></section><h2>${tr("Dit kun je nu al doen")}</h2><ul><li>${link("/geven", tr("Bekijk de kant-en-klare missies"))}</li><li>${link("/maken", tr("Maak zelf een missie"))}</li></ul>`;
+		return `${notice}<section class="card"><h2>${words.emptyTitle}</h2><p>${words.emptyText}</p>${add}</section><h2>${tr("Dit kun je nu al doen")}</h2><ul><li>${link("/geven", tr("Bekijk de kant-en-klare missies"))}</li><li>${link("/maken", tr("Maak zelf een missie"))}</li></ul>`;
 	const cards = [
 		...learners.map((l) => learnerCard(l, rows, byId, words, csrf)),
 		...groups.map((g) => groupCard(g, members.filter((m) => m.groupId === g.id), rows, byId, words, csrf)),
 	].join("");
-	return `${notice}<p>${words.intro}</p>${closed}<ul class="studio-cards">${cards}</ul>`;
+	return `${notice}<p>${words.intro}</p>${closed}<ul class="studio-cards">${cards}</ul>${add}`;
 }
 
 /** Everything the home page shows, read through the stores with this adult's current rights. */

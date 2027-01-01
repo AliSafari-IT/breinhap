@@ -14,7 +14,7 @@ export function progressPage({ audience, rows, packs, view }) {
 	if (!given.length) body = `<p>${tr("Je hebt nog geen missie gegeven.")} ${link("/geven", tr("Missie geven"))}</p>`;
 	else if (byMission)
 		body = `<ul class="studio-cards">${given
-			.map((row) => `<li class="studio-card"><h2>${esc(row.title)}</h2><p>${esc(row.groupName ?? row.learnerName ?? "")} · ${periodText(row)} · ${status(assignmentState(row.state))}</p><p>${doneCount(row.learners)}</p>${row.learners.length ? learnerProgress(row.learners) : ""}</li>`)
+			.map((row) => `<li class="studio-card"><h2>${esc(row.title)}${row.private ? ` <small>(${tr("privé")})</small>` : ""}</h2><p>${esc(row.groupName ?? row.learnerName ?? "")} · ${periodText(row)} · ${status(assignmentState(row.state))}</p><p>${doneCount(row.learners)}</p>${row.learners.length ? learnerProgress(row.learners) : ""}</li>`)
 			.join("")}</ul>`;
 	else {
 		const learners = new Map();

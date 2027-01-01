@@ -18,7 +18,7 @@ const targetLabel = (row) =>
 		: row.learnerName ?? tr("Onbekende leerling");
 
 const publicationLabel = (row) =>
-	tr("{0} · revisie {1} (packversie {2})", row.title, row.revision, row.publicationVersion ?? row.version);
+	row.private ? tr("{0} · je eigen missie, privé", row.title) : tr("{0} · revisie {1} (packversie {2})", row.title, row.revision, row.publicationVersion ?? row.version);
 
 /** Per assignment: how many are done, and per learner it reaches now, the state and its day. */
 function progressCell(row) {
@@ -70,7 +70,7 @@ export function assignmentsPage({
 				.join("")}</tbody></table>`
 		: ui`<p>${tr("Je hebt nog geen inhoud toegewezen.")}</p>`;
 
-	return ui`${notice}<p>${tr("Wijs alleen gepubliceerde, onafhankelijk nagekeken inhoud toe. Leerlingen zien enkel wat aan hen of aan hun groep is toegewezen, zolang de publicatie actief is en de periode loopt.")}</p><p>${tr("Bij Voortgang zie je per leerling alleen of die begon en klaar is, en op welke dag. Antwoorden, scores en tijd zie je niet: die blijven van de leerling. Leerlingen lezen dit ook op hun eigen pagina.")}</p>${assign}${list}<p><a href="/bibliotheek">${tr("Terug naar de bibliotheek")}</a></p>`;
+	return ui`${notice}<p>${tr("Wijs alleen gepubliceerde, onafhankelijk nagekeken inhoud toe. Leerlingen zien enkel wat aan hen of aan hun groep is toegewezen, zolang de publicatie actief is en de periode loopt.")}</p>${assignments.some((row) => row.private) ? `<p>${tr("Je eigen missies zijn niet nagekeken. Die kun je alleen privé aan je eigen kind geven.")}</p>` : ""}<p>${tr("Bij Voortgang zie je per leerling alleen of die begon en klaar is, en op welke dag. Antwoorden, scores en tijd zie je niet: die blijven van de leerling. Leerlingen lezen dit ook op hun eigen pagina.")}</p>${assign}${list}<p><a href="/bibliotheek">${tr("Terug naar de bibliotheek")}</a></p>`;
 }
 
 /**

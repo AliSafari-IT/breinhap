@@ -11,11 +11,14 @@ import { tr } from "../workspace-i18n.mjs";
  */
 const AUDIENCES = Object.freeze({
 	"breinhap.parent": {
+		// adds their own children, and may give them missions nobody else has reviewed
+		addsLearners: true,
+		privateContent: true,
 		words: () => ({
 			home: tr("Mijn kinderen"),
 			intro: tr("Kies een kind, geef een missie en zie later wat klaar is."),
-			emptyTitle: tr("Je kind staat hier nog niet"),
-			emptyText: tr("Een beheerder van Breinhap maakt een profiel voor je kind en koppelt het aan jou. Jij hoeft daarvoor niets te doen. Duurt het lang? Vraag het aan de persoon die je toegang gaf."),
+			emptyTitle: tr("Voeg eerst je kind toe"),
+			emptyText: tr("Een roepnaam en het schooljaar zijn genoeg. Daarna geef je een missie."),
 			whom: tr("Voor welk kind?"),
 			seen: tr("Zo ziet je kind de missie"),
 			account: tr("Account van je kind"),
@@ -54,7 +57,7 @@ const AUDIENCES = Object.freeze({
 /** The audience of a role, or null for somebody who gives no work to learners (an administrator). */
 export function audienceOf(role) {
 	const audience = Object.hasOwn(AUDIENCES, role ?? "") ? AUDIENCES[role] : null;
-	return audience && { targets: LINK_TARGETS[role], words: audience.words() };
+	return audience && { targets: LINK_TARGETS[role], addsLearners: audience.addsLearners === true, privateContent: audience.privateContent === true, words: audience.words() };
 }
 
 /** The learners and groups this adult may give work to, as one list for the pickers. */

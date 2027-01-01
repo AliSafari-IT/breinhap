@@ -12,8 +12,10 @@ import { digest } from "./store.mjs";
  *           AND the workspace
  *           AND an explicit, unrevoked link to the learner or group, where the action concerns one
  *
- * - Only an administrator manages learner profiles, groups, links and capability grants.
- * - Nobody grants a link or a capability to themself (also refused by the database).
+ * - Only an administrator manages learner profiles, groups, links and capability grants. A parent manages
+ *   the profiles they made themself, at most MAX_OWN_CHILDREN, and nobody else's.
+ * - Nobody grants a link or a capability to themself (also refused by the database), with one exception: a
+ *   parent adds their own child and is linked to that profile (breinhap#156).
  * - Which links count depends on the adult's role now: a parent is linked to learners, a teacher to
  *   groups, a tutor to either. A link that no longer fits the adult's role grants nothing.
  * - Review and publish are never implied by a role: an administrator grants them to a named adult.
@@ -42,10 +44,13 @@ export const ROLE_CAPABILITIES = Object.freeze({
 		"capabilities.manage",
 		"learners.read_all",
 	]),
-	"breinhap.parent": Object.freeze(["content.author", "content.assign"]),
+	"breinhap.parent": Object.freeze(["content.author", "content.assign", "content.give_private", "learners.add_own"]),
 	"breinhap.tutor": Object.freeze(["content.author", "content.assign"]),
 	"breinhap.teacher": Object.freeze(["content.author", "content.assign"]),
 });
+
+/** How many children a parent adds without an administrator. */
+export const MAX_OWN_CHILDREN = 6;
 
 /** Capabilities only an explicit grant gives. */
 export const GRANTABLE = Object.freeze(["content.review", "content.publish"]);
@@ -114,11 +119,11 @@ export class Directory {
 	}
 
 	/** The role's capabilities plus the active explicit grants. Empty for anything that is not an adult. */
-	async capabilities(principal) {
+	async capabilities(principal, db = this.pool) {
 		if (!isAdult(principal)) return new Set();
 		const caps = new Set(ROLE_CAPABILITIES[principal.role] ?? []);
 		if (principal.role !== "breinhap.admin") {
-			const { rows } = await this.pool.query(
+			const { rows } = await db.query(
 				"SELECT capability FROM capability_grants WHERE workspace_id = $1 AND adult_sub = $2 AND revoked_at IS NULL",
 				[this.workspace, principal.sub],
 			);
@@ -127,13 +132,16 @@ export class Directory {
 		return caps;
 	}
 
-	async can(principal, capability) {
-		return (await this.capabilities(principal)).has(capability);
+	async can(principal, capability, db = this.pool) {
+		return (await this.capabilities(principal, db)).has(capability);
 	}
 
-	/** Refuses (and audits) an action the principal's capabilities do not cover. */
-	async require(principal, capability, action) {
-		if (await this.can(principal, capability)) return;
+	/**
+	 * Refuses (and audits) an action the principal's capabilities do not cover. Inside a transaction, pass its
+	 * client as `db`: a second connection per request could use up the small pool.
+	 */
+	async require(principal, capability, action, db = this.pool) {
+		if (await this.can(principal, capability, db)) return;
 		await this.audit(principal?.sub, action, capability, "denied");
 		fail("forbidden");
 	}
@@ -191,7 +199,7 @@ export class Directory {
 		if (!isAdult(principal)) fail("forbidden");
 		if (!(LINK_TARGETS[principal.role] ?? []).includes("learner")) return [];
 		const { rows } = await this.pool.query(
-			`SELECT l.id, l.display_name AS "displayName", l.school_year AS "schoolYear"
+			`SELECT l.id, l.display_name AS "displayName", l.school_year AS "schoolYear", (l.created_by = $2 AND l.added_by_parent) AS own
 			 FROM learners l
 			 WHERE l.workspace_id = $1 AND l.archived_at IS NULL
 			   AND EXISTS (SELECT 1 FROM adult_links a WHERE a.workspace_id = l.workspace_id AND a.adult_sub = $2
@@ -271,20 +279,109 @@ export class Directory {
 
 	async archiveLearner(principal, id) {
 		await this.require(principal, "directory.manage", "learner.archive");
+		return this.transaction((db) => this.endLearner(db, principal, this.uuid(id)));
+	}
+
+	/** Archives a profile and everything that hangs on it. The caller has checked that this adult may. */
+	async endLearner(db, principal, id) {
+		const done = await db.query(
+			"UPDATE learners SET archived_at = now() WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id",
+			[this.workspace, id],
+		);
+		if (!done.rowCount) fail("not_found");
+		// the learner's own links end with it; group membership stays for the history
+		await db.query(
+			"UPDATE adult_links SET revoked_at = now(), revoked_by = $3 WHERE workspace_id = $1 AND learner_id = $2 AND revoked_at IS NULL",
+			[this.workspace, id, principal.sub],
+		);
+		// the student's account is free again for another profile, and a waiting code no longer works
+		await db.query(
+			"UPDATE learner_accounts SET unlinked_at = greatest(now(), linked_at) WHERE workspace_id = $1 AND learner_id = $2 AND unlinked_at IS NULL",
+			[this.workspace, id],
+		);
+		await db.query(
+			"UPDATE learner_link_codes SET revoked_at = now() WHERE workspace_id = $1 AND learner_id = $2 AND used_at IS NULL AND revoked_at IS NULL",
+			[this.workspace, id],
+		);
+		// breinhap#36: the student's stored progress is deleted with the profile, at once
+		await db.query("DELETE FROM assignment_progress WHERE workspace_id = $1 AND learner_id = $2", [this.workspace, id]);
+		await this.audit(principal.sub, "learner.archive", id, "done", db);
+	}
+
+	// ── a parent's own children (breinhap#156) ───────────────────────────────────────────────────
+
+	/**
+	 * A parent adds their own child: a first name or nickname and the school year, and the link to that
+	 * parent, together. Errors: `forbidden`, `invalid`, `limit`.
+	 */
+	async addOwnChild(principal, { displayName, schoolYear }) {
+		await this.require(principal, "learners.add_own", "learner.create_own");
+		const name = cleanName(displayName, 40);
+		const year = Number(schoolYear);
+		if (!SCHOOL_YEARS.includes(year)) fail("invalid");
 		return this.transaction(async (db) => {
-			const done = await db.query(
-				"UPDATE learners SET archived_at = now() WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id",
-				[this.workspace, this.uuid(id)],
+			// one at a time per parent, so the limit holds for two tabs as well
+			await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`child:${this.workspace}:${principal.sub}`]);
+			const { rows: own } = await db.query(
+				"SELECT count(*)::int AS n FROM learners WHERE workspace_id = $1 AND created_by = $2 AND added_by_parent AND archived_at IS NULL",
+				[this.workspace, principal.sub],
 			);
-			if (!done.rowCount) fail("not_found");
-			// the learner's own links end with it; group membership stays for the history
+			if (own[0].n >= MAX_OWN_CHILDREN) fail("limit");
+			const { rows } = await db.query(
+				"INSERT INTO learners (workspace_id, display_name, school_year, created_by, added_by_parent) VALUES ($1, $2, $3, $4, true) RETURNING id",
+				[this.workspace, name, year, principal.sub],
+			);
 			await db.query(
-				"UPDATE adult_links SET revoked_at = now(), revoked_by = $3 WHERE workspace_id = $1 AND learner_id = $2 AND revoked_at IS NULL",
-				[this.workspace, id, principal.sub],
+				"INSERT INTO adult_links (workspace_id, adult_sub, learner_id, granted_by) VALUES ($1, $2, $3, $2)",
+				[this.workspace, principal.sub, rows[0].id],
 			);
-			// breinhap#36: the student's stored progress is deleted with the profile, at once
-			await db.query("DELETE FROM assignment_progress WHERE workspace_id = $1 AND learner_id = $2", [this.workspace, id]);
-			await this.audit(principal.sub, "learner.archive", id, "done", db);
+			await this.audit(principal.sub, "learner.create_own", rows[0].id, "done", db);
+			return rows[0].id;
+		});
+	}
+
+	/** A child this parent added and is still linked to; anybody else's, also one an administrator made, is `not_found`. */
+	async ownChild(principal, id, db = this.pool, lock = false) {
+		await this.require(principal, "learners.add_own", "learner.read_own", db);
+		const read = (suffix = "") => db.query(
+			`SELECT l.id, l.display_name AS "displayName", l.school_year AS "schoolYear",
+			   EXISTS (SELECT 1 FROM adult_links o WHERE o.learner_id = l.id AND o.revoked_at IS NULL AND o.adult_sub <> $3)
+			   OR EXISTS (SELECT 1 FROM group_learners gl JOIN groups g ON g.id = gl.group_id AND g.archived_at IS NULL
+			               WHERE gl.learner_id = l.id) AS shared
+			 FROM learners l
+			 WHERE l.workspace_id = $1 AND l.id = $2 AND l.created_by = $3 AND l.added_by_parent AND l.archived_at IS NULL
+			   AND EXISTS (SELECT 1 FROM adult_links a WHERE a.workspace_id = l.workspace_id AND a.adult_sub = $3
+			                AND a.learner_id = l.id AND a.revoked_at IS NULL)${suffix}`,
+			[this.workspace, this.uuid(id), principal.sub],
+		);
+		// after waiting for the lock, only a new statement sees a link or group that was being added meanwhile
+		if (lock) await read(" FOR UPDATE OF l");
+		const { rows } = await read();
+		return rows[0] ?? fail("not_found");
+	}
+
+	/** Errors: `invalid`, `not_found`, and `shared` (see archiveOwnChild). */
+	async updateOwnChild(principal, id, { displayName, schoolYear }) {
+		const name = cleanName(displayName, 40);
+		const year = Number(schoolYear);
+		if (!SCHOOL_YEARS.includes(year)) fail("invalid");
+		await this.transaction(async (db) => {
+			if ((await this.ownChild(principal, id, db, true)).shared) fail("shared");
+			await db.query("UPDATE learners SET display_name = $3, school_year = $4 WHERE workspace_id = $1 AND id = $2", [this.workspace, id, name, year]);
+			await this.audit(principal.sub, "learner.update_own", id, "done", db);
+		});
+	}
+
+	/**
+	 * Takes a child off the parent's list. The name is erased; the empty row stays for the history. A child
+	 * that another adult or a group also works with is `shared`: an administrator decides about that one.
+	 */
+	async archiveOwnChild(principal, id) {
+		await this.transaction(async (db) => {
+			const child = await this.ownChild(principal, id, db, true);
+			if (child.shared) fail("shared");
+			await this.endLearner(db, principal, id);
+			await db.query("UPDATE learners SET display_name = '-' WHERE workspace_id = $1 AND id = $2", [this.workspace, id]);
 		});
 	}
 
