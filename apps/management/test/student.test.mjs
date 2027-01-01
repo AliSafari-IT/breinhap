@@ -223,7 +223,7 @@ test("a new student signs in with only an e-mail address, types the link code an
 	assert.doesNotMatch(start.body, /name="(age|leeftijd|geboortedatum|birth)/i);
 	assert.match(start.body, /Ik zit op een gedeelde computer/);
 	assert.match(start.body, /href="https:\/\/management\.breinhap\.com\/login"/);
-	assert.doesNotMatch(start.body, /<script|style=|<style/, "no script, no inline style");
+	assert.doesNotMatch(start.body, /<script(?! src="\/p\/assets\/demo-banner\.js"><\/script>)|style=|<style/, "no script but the demo banner's, no inline style");
 	assert.match(start.headers["content-security-policy"], /script-src 'self'; style-src 'self'/);
 
 	const sent = await b.post("/p/aanmelden", { csrf: b.csrf(start.body), email: " Lina@School.Example " });
@@ -1445,7 +1445,7 @@ test("progress: the student's own data page shows what is stored, downloads it, 
 	assert.match(page.body, /ziet je antwoorden en je score niet/);
 	assert.match(page.body, /href="https:\/\/breinhap\.asafarim\.site\/account-verwijderen\/"/);
 	assert.doesNotMatch(page.body, /lina@school\.example|Lina|ouder-/, "no e-mail address, profile name or adult");
-	assert.doesNotMatch(page.body, /<script|style=|<style/);
+	assert.doesNotMatch(page.body, /<script(?! src="\/p\/assets\/demo-banner\.js"><\/script>)|style=|<style/);
 
 	const download = await b.get("/p/mijn/gegevens/download");
 	assert.equal(download.status, 200);

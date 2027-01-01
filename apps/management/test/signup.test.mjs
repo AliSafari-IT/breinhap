@@ -287,7 +287,7 @@ test("session JSON distinguishes signed-in without access from anonymous; logout
 
 test("static assets revalidate from memory while auth HTML stays no-store", async () => {
 	const { call } = await setup();
-	for (const path of ["/styles.css", "/theme.css", "/theme.js", "/session.js", "/editor.js", "/locale-selector.js", "/locale-selector.css"]) {
+	for (const path of ["/styles.css", "/theme.css", "/theme.js", "/demo-banner.js", "/demo-banner.css", "/session.js", "/editor.js", "/locale-selector.js", "/locale-selector.css"]) {
 		const response = await call(path);
 		assert.equal(response.status, 200);
 		assert.equal(response.headers["Cache-Control"], "public, max-age=0, must-revalidate");

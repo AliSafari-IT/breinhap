@@ -234,14 +234,14 @@ test("learner chrome follows the pack language and escapes authored text", async
 		const page = await b.get("/p/start");
 		assert.match(page.body, start, taal);
 		assert.match(page.body, new RegExp(`<html lang="${label}">`));
-		assert.doesNotMatch(page.body, /<script/);
+		assert.doesNotMatch(page.body, /<script(?! src="\/p\/assets\/demo-banner\.js"><\/script>)/);
 	}
 	const w = await linked({ beschrijving: `Vis & "chips" 'x' &lt;b&gt;` });
 	const b = browser(w);
 	await b.open(w.secret);
 	const page = await b.get("/p/start");
 	assert.match(page.body, /Vis &amp; &quot;chips&quot; &#39;x&#39; &amp;lt;b&amp;gt;/);
-	assert.doesNotMatch(page.body, /<script/);
+	assert.doesNotMatch(page.body, /<script(?! src="\/p\/assets\/demo-banner\.js"><\/script>)/);
 });
 
 test("the raw link and the flow secrets never reach the database or a later page", async () => {

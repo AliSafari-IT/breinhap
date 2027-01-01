@@ -17,7 +17,7 @@ import { isStudentPath } from "./learner/student.mjs";
  * puts no token, answer, score or pack content in a URL.
  *
  * Allowlist (exact Host, exact method, exact path, anything else fails closed with 404/405):
- *   GET/HEAD /p/  /p/start  /p/run  /p/done  /p/assets/{learner.css,theme.css,bootstrap.js}
+ *   GET/HEAD /p/  /p/start  /p/run  /p/done  /p/assets/{learner.css,theme.css,bootstrap.js,demo-banner.css,demo-banner.js}
  *   POST     /p/resolve  /p/start  /p/answer  /p/submit  /p/finish
  *
  * breinhap#35 adds the public mission catalogue, which needs no link, cookie or stored attempt:
@@ -50,6 +50,8 @@ const assetFiles = new Map(
 		[
 			["/p/assets/learner.css", "./learner/learner.css", "text/css"],
 			["/p/assets/theme.css", "../../site/src/theme.css", "text/css"],
+			["/p/assets/demo-banner.css", "../../site/src/demo-banner.css", "text/css"],
+			["/p/assets/demo-banner.js", "../../site/src/demo-banner.js", "text/javascript"],
 			["/p/assets/bootstrap.js", "./learner/bootstrap.js", "text/javascript"],
 			["/p/assets/narration.js", "./learner/narration.js", "text/javascript"],
 		].map(async ([path, file, type]) => {

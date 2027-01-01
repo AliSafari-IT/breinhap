@@ -1,6 +1,6 @@
 FROM node:24-alpine AS build
 WORKDIR /apps
-COPY site/src/theme.css site/src/theme.css
+COPY site/src/theme.css site/src/demo-banner.mjs site/src/demo-banner.js site/src/demo-banner.css site/src/
 COPY site/public/logo.svg site/public/favicon.svg site/public/favicon.ico site/public/apple-touch-icon.png site/public/icon-192.png site/public/icon-512.png site/public/theme.js site/public/locale-selector.js site/public/locale-selector.css site/public/
 COPY web/package.json web/package.json
 COPY web/src web/src

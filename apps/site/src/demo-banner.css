@@ -1,0 +1,10 @@
+/* The demo banner (demo-banner.mjs). Colours come from theme.css. The selectors outrank each app's own button and p. */
+.demo-banner { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 16px; background: var(--accent); color: var(--accent-ink); font: 600 1rem/1.45 system-ui, sans-serif; }
+.demo-banner p { margin: 0; }
+/* Without JavaScript the banner cannot be closed, so it shows no button. */
+.demo-banner .demo-banner-close { display: none; flex: none; place-items: center; width: 44px; height: 44px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+html[data-demo-banner] .demo-banner .demo-banner-close { display: grid; }
+.demo-banner .demo-banner-close:hover { background: var(--accent-hover); }
+.demo-banner .demo-banner-close:focus-visible { outline: 3px solid currentColor; outline-offset: -3px; }
+.demo-banner .demo-banner-close svg { width: 20px; height: 20px; }
+html[data-demo-banner="closed"] .demo-banner { display: none; }
