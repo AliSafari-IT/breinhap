@@ -104,9 +104,10 @@ export function assignmentState(state) {
 
 /**
  * Where a piece of content is, in one word, and the one thing to do next. `action` is a form, `href` a link;
- * with neither there is nothing to do for this adult.
+ * with neither there is nothing to do for this adult. `also` is a second way on, for an adult who may give
+ * their own mission to their own child without a review.
  */
-export function contentStatus(row) {
+export function contentStatus(row, { privateContent = false } = {}) {
 	const edit = `/bibliotheek/${row.id}`;
 	if (row.type === "draft")
 		return { label: tr("Concept"), tone: "draft", next: { text: tr("Verder maken"), href: `/maken/${row.id}` } };
@@ -115,6 +116,7 @@ export function contentStatus(row) {
 		return { label: row.frozen ? tr("Klaar") : tr("Concept"), tone: "draft", next: { text: tr("Delen met een link"), href: `/bibliotheek/packs/${row.id}/links` } };
 	}
 	const review = { text: tr("Laten nakijken"), action: `${edit}/laten-nakijken` };
+	const give = { text: tr("Aan mijn kind geven"), href: address("/geven/voor", { eigen: row.id }) };
 	const published = row.publicationState === "active";
 	const changed = row.draftChanged;
 	if (row.latestRevision && row.latestDecision === "changes_requested" && !changed)
@@ -128,6 +130,8 @@ export function contentStatus(row) {
 	if (published) return { label: tr("Gepubliceerd, met nieuwe wijzigingen"), tone: "pending", next: review };
 	if (row.publicationState === "withdrawn" && !changed)
 		return { label: tr("Ingetrokken"), tone: "draft", next: { text: tr("Aanpassen en opnieuw laten nakijken"), href: edit } };
+	if (privateContent && row.privatelyGiven) return { label: tr("Privé gegeven"), tone: "ok", next: give, also: review };
+	if (privateContent) return { label: tr("Klaar"), tone: "draft", next: give, also: review };
 	return { label: tr("Klaar"), tone: "draft", next: review };
 }
 

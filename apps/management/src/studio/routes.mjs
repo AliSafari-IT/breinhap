@@ -3,6 +3,7 @@ import { tr } from "../workspace-i18n.mjs";
 import { audienceOf } from "./audience.mjs";
 import { handleGive } from "./give.mjs";
 import { handleMaker } from "./maker.mjs";
+import { handleChildren } from "./children.mjs";
 import { link } from "./parts.mjs";
 import { progressPage } from "./progress.mjs";
 
@@ -11,7 +12,7 @@ import { progressPage } from "./progress.mjs";
  * tutor and a teacher. Like the library, every request resolves the adult again and the stores decide.
  */
 const FORM_LIMIT = 400_000;
-export const isStudioPath = (path) => /^\/(?:geven|maken|voortgang)(?:\/|$)/.test(path);
+export const isStudioPath = (path) => /^\/(?:geven|maken|voortgang|kinderen)(?:\/|$)/.test(path);
 
 export async function handleStudio(req, url, { identity, directory, content, assignments, practice, drafts }) {
 	if (!isStudioPath(url.pathname)) return null;
@@ -19,7 +20,7 @@ export async function handleStudio(req, url, { identity, directory, content, ass
 	const make = url.pathname.startsWith("/maken");
 	if (!["GET", "HEAD", ...(url.pathname.startsWith("/voortgang") ? [] : ["POST"])].includes(req.method))
 		return { status: 405, title: tr("Niet toegestaan"), body: "", headers: { Allow: "GET" }, active };
-	if (!content || !assignments || !drafts)
+	if (!directory || !content || !assignments || !drafts)
 		return { status: req.method === "POST" ? 503 : 200, title: tr("Nog niet beschikbaar"), body: `<p>${tr("Dit deel van Breinhap is nog niet ingericht. Probeer later opnieuw.")}</p>`, active };
 	const principal = await identity.principal(req);
 	const audience = audienceOf(principal?.role);
@@ -35,6 +36,7 @@ export async function handleStudio(req, url, { identity, directory, content, ass
 	const context = { principal, audience, form, csrf, directory, content, assignments, drafts };
 	try {
 		if (make) return { active, ...(await handleMaker(req, url, context)) };
+		if (url.pathname.startsWith("/kinderen")) return { active, ...(await handleChildren(req, url, context)) };
 		if (url.pathname.startsWith("/geven")) return { active, ...(await handleGive(req, url, context)) };
 		if (url.pathname !== "/voortgang") return { status: 404, title: tr("Niet gevonden"), body: link("/voortgang", tr("Voortgang")), active };
 		const [rows, packs] = await Promise.all([assignments.listWithStatus(principal), practice ? practice.list(principal) : []]);

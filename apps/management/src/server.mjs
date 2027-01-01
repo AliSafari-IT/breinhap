@@ -124,7 +124,7 @@ function documentPage(title, content, active, session, pathname = active, search
 	const links = audience
 		? [["/", audience.words.home, 0], ["/geven", tr("Missie geven"), 0], ["/bibliotheek", tr("Mijn inhoud"), 0], ["/voortgang", tr("Voortgang"), 0]]
 		: [...routes()].map(([path, [label]]) => [path, label, 0]);
-	const at = audience && /^\/leerlingen(\/|$)/.test(pathname) ? "/" : audience && /^\/maken(\/|$)/.test(pathname) ? "/bibliotheek" : pathname;
+	const at = audience && /^\/(?:leerlingen|kinderen)(\/|$)/.test(pathname) ? "/" : audience && /^\/maken(\/|$)/.test(pathname) ? "/bibliotheek" : pathname;
 	if (session?.admin) links.push(["/beheer", tr("Toegang beheren"), session.waiting]);
 	const nav = active !== undefined || session?.roles?.length
 		? ui`<nav class="management-nav" aria-label="Beheernavigatie">${links.map(([path, label, waiting]) => ui`<a href="${esc(path)}"${at === path || (path !== "/" && at?.startsWith(`${path}/`)) ? ' aria-current="page"' : ""}>${esc(tr(label))}${waiting > 0 ? ui` <span class="nav-badge"><span aria-hidden="true">${waiting}</span><span class="visually-hidden">: ${waiting} ${waiting === 1 ? tr("aanvraag wacht") : tr("aanvragen wachten")}</span></span>` : ""}</a>`).join("")}</nav>`
@@ -870,7 +870,13 @@ export function createHandler({
 			const principal = await identity?.principal(req);
 			if (!principal)
 				return send(403, page(tr("Geen toegang"), tr("Je hebt geen toegang tot deze pagina.")));
-			const notice = url.searchParams.get("gegeven") === "1" ? ui`<div class="notice" role="status"><p>${tr("De missie is gegeven.")} <a href="/voortgang">${tr("Voortgang bekijken")}</a></p></div>` : "";
+			const done = [
+				["gegeven", () => `${tr("De missie is gegeven.")} <a href="/voortgang">${tr("Voortgang bekijken")}</a>`],
+				["toegevoegd", () => tr("Je kind is toegevoegd. Je kunt nu een missie geven.")],
+				["gewijzigd", () => tr("Het profiel is gewijzigd.")],
+				["verwijderd", () => tr("Het profiel staat niet meer op je lijst.")],
+			].find(([key]) => url.searchParams.get(key) === "1");
+			const notice = done ? `<div class="notice" role="status"><p>${done[1]()}</p></div>` : "";
 			return send(
 				200,
 				page(
