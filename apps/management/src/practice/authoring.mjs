@@ -99,8 +99,15 @@ export class PackAuthoring {
 		return (
 			await this.pool.query(
 				`SELECT id, draft_version AS version, draft->>'title' AS title, draft->>'subject' AS subject,
-				   (draft->>'grade')::int AS grade, draft->>'mode' AS mode, draft->>'language' AS language, updated_at AS "updatedAt"
-				 FROM practice_packs WHERE workspace_id = $1 AND owner_sub = $2 AND archived_at IS NULL${filter}
+				   (draft->>'grade')::int AS grade, draft->>'mode' AS mode, draft->>'language' AS language, updated_at AS "updatedAt",
+				   EXISTS (SELECT 1 FROM practice_pack_versions v WHERE v.workspace_id = k.workspace_id AND v.pack_id = k.id) AS frozen,
+				   EXISTS (SELECT 1 FROM practice_share_links s WHERE s.workspace_id = k.workspace_id AND s.pack_id = k.id
+				     AND s.revoked_at IS NULL AND s.expires_at > now()) AS shared,
+				   (SELECT count(*)::int FROM practice_attempts a WHERE a.workspace_id = k.workspace_id AND a.pack_id = k.id
+				     AND a.delete_after > now()) AS started,
+				   (SELECT count(a.completed_at)::int FROM practice_attempts a WHERE a.workspace_id = k.workspace_id AND a.pack_id = k.id
+				     AND a.delete_after > now()) AS completed
+				 FROM practice_packs k WHERE workspace_id = $1 AND owner_sub = $2 AND archived_at IS NULL${filter}
 				 ORDER BY updated_at DESC, id LIMIT 100`,
 				params,
 			)

@@ -4,7 +4,8 @@ import { runInNewContext } from "node:vm";
 import { readFile } from "node:fs/promises";
 import { localeOf, languageSelector } from "../src/account/i18n.mjs";
 import { adminDirectoryPage, learnersPage } from "../src/directory-pages.mjs";
-import { editorPage, libraryPage, messageOf, SUBJECTS } from "../src/library.mjs";
+import { editorPage, messageOf, SUBJECTS } from "../src/library.mjs";
+import { myContentPage } from "../src/studio/content-page.mjs";
 import { previewPage } from "../src/preview.mjs";
 import { diagnostic, formatLocale, tr, ui, uiLocale, withLocale } from "../src/workspace-i18n.mjs";
 import { roleLabels } from "../src/platform.mjs";
@@ -75,7 +76,7 @@ test("editor, library, directory and preview localize chrome while preserving na
 		assert.match(editor, /value="choice"/);
 		assert.match(editor, /value="biologie"/);
 		assert.match(editor, /value="school_material"/);
-		const library = libraryPage([{ id: "lesson", title: "Opslaan", subject: "biologie", grade: 3, updatedAt: Date.now() }]);
+		const library = myContentPage({ objects: [{ id: "lesson", title: "Opslaan", subject: "biologie", grade: 3, updatedAt: Date.now() }], filter: {}, csrf: "csrf" });
 		assert.match(library, />Opslaan<\/a>/);
 		assert.ok(library.includes(`<input type="hidden" name="lang" value="${lang}">`));
 		const directory = adminDirectoryPage({ learners: [{ id: "one", displayName: "Overzicht", schoolYear: 3 }], groups: [], memberships: [], links: [], grants: [] }, "csrf");

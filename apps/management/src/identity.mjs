@@ -34,7 +34,7 @@ export function safeNext(value) {
 	const path = url.pathname;
 	if (url.origin !== ORIGIN || !(path === "/" || path === "/beheer" ||
 		path.startsWith("/beheer/") || path.startsWith("/bibliotheek") ||
-		path === "/uitnodiging/bevestigen" || path === "/instellingen")) return "/";
+		path === "/uitnodiging/bevestigen" || path === "/instellingen" || /^\/(?:leerlingen|geven|maken|voortgang)(?:\/|$)/.test(path))) return "/";
 	return `${path}${url.search}${url.hash}`;
 }
 /**
@@ -121,6 +121,8 @@ export function createIdentity({
 			roles: allowed ? [roleLabels[membership.role]] : [],
 			fresh: isFresh(value.saved),
 			admin: allowed && membership.role === "breinhap.admin",
+			// breinhap#156: which words and menu the studio pages show; access is decided elsewhere
+			role: allowed ? membership.role : null,
 		};
 		req.managementSession.canRequest = !allowed && !studentOnly;
 		// breinhap#132: administrators see how many role requests wait, in the navigation of every page

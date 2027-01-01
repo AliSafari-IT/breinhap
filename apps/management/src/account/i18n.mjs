@@ -398,7 +398,7 @@ const SELECTOR_COPY = {
 
 /** Workspace selector preserves filters and preview state; no callback/token query is copied. */
 export function languageSelector(lang, path = "/", search = "") {
-	const keep = new Set(["q", "vak", "jaar", "revisie", "missie", "stap", "a", "notice", "error", "opgeslagen", "vastgelegd", "gearchiveerd", "verwijderd"]);
+	const keep = new Set(["q", "vak", "jaar", "revisie", "missie", "stap", "a", "notice", "error", "opgeslagen", "vastgelegd", "gearchiveerd", "verwijderd", "voor", "publicatie", "vanaf", "tot", "per", "van", "meer"]);
 	const params = new URLSearchParams([...new URLSearchParams(search)].filter(([key]) => keep.has(key)));
 	const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 	return `<div class="locale-selector" data-locale-selector data-lang="${lang}" data-selector-i18n="${esc(JSON.stringify(SELECTOR_COPY[lang]))}"><nav class="lang-switch" aria-label="Taal / Langue / Language / Sprache">${LANGUAGES.map((choice) => {

@@ -847,3 +847,78 @@ footer.management-footer {
 	padding-top: 1.5rem;
 	border-top: 1px solid var(--line);
 }
+
+/* breinhap#156: the content studio */
+ul.studio-cards {
+	list-style: none;
+	padding: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+	gap: 1rem;
+	align-items: start;
+}
+.studio-card {
+	min-width: 0;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: var(--card);
+	padding: 1rem;
+	overflow-wrap: anywhere;
+}
+.studio-card :is(h2, h3) {
+	margin: 0 0 0.25rem;
+	font-size: 1.15rem;
+}
+.studio-card h2 + .muted + h3 {
+	margin-top: 0.75rem;
+	font-size: 1rem;
+}
+.studio-card ul {
+	padding-left: 1.2rem;
+}
+.studio-card p {
+	margin-block: 0.4rem;
+}
+form.inline {
+	display: inline-block;
+	margin: 0;
+}
+nav.tabs,
+.next-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 0.75rem;
+	align-items: center;
+}
+nav.tabs {
+	margin-block: 1rem;
+}
+nav.tabs a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 0 1rem;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	text-decoration: none;
+}
+nav.tabs a[aria-current="page"] {
+	background: var(--accent);
+	color: var(--accent-ink);
+	font-weight: 600;
+}
+fieldset.choices label {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	min-height: 44px;
+}
+details > summary {
+	cursor: pointer;
+}
+ol.steps a {
+	color: inherit;
+}
+.field textarea {
+	font: inherit;
+}

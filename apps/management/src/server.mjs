@@ -32,6 +32,10 @@ import { ExtractionStore } from "./extract/store.mjs";
 import { handleImports } from "./imports/routes.mjs";
 import { ImportStore } from "./imports/store.mjs";
 import { handleLibrary } from "./library-routes.mjs";
+import { audienceOf } from "./studio/audience.mjs";
+import { StudioDrafts } from "./studio/drafts.mjs";
+import { homeData, homePage } from "./studio/home.mjs";
+import { handleStudio, isStudioPath } from "./studio/routes.mjs";
 import { PublishingStore } from "./publishing.mjs";
 import { AssignmentStore } from "./assignments.mjs";
 import { PracticeStore } from "./practice/store.mjs";
@@ -112,10 +116,15 @@ function documentPage(title, content, active, session, pathname = active, search
 	const account = session
 		? ui`<details class="management-account"><summary>Account</summary><div class="account-panel">${session.email ? ui`<p class="account-email">${esc(session.email)}</p>` : ""}<p>Je rollen: ${esc(session.roles.length ? session.roles.map((role) => tr(role)).join(", ") : tr("nog geen"))}</p>${session.admin ? ui`<a href="/beheer/leerlingen">Leerlingen en groepen</a>` : ""}<a href="/instellingen">Instellingen</a><form method="post" action="/afmelden"><input type="hidden" name="csrf" value="${esc(session.csrf)}"><button type="submit">Afmelden</button></form><a href="/login?switch=1">Wissel van account</a></div></details>`
 		: "";
-	const links = [...routes()].map(([path, [label]]) => [path, label, 0]);
+	// breinhap#156: who works with learners gets the studio's menu; an administrator keeps their own
+	const audience = audienceOf(session?.role);
+	const links = audience
+		? [["/", audience.words.home, 0], ["/geven", tr("Missie geven"), 0], ["/bibliotheek", tr("Mijn inhoud"), 0], ["/voortgang", tr("Voortgang"), 0]]
+		: [...routes()].map(([path, [label]]) => [path, label, 0]);
+	const at = audience && /^\/leerlingen(\/|$)/.test(pathname) ? "/" : audience && /^\/maken(\/|$)/.test(pathname) ? "/bibliotheek" : pathname;
 	if (session?.admin) links.push(["/beheer", tr("Toegang beheren"), session.waiting]);
 	const nav = active !== undefined || session?.roles?.length
-		? ui`<nav class="management-nav" aria-label="Beheernavigatie">${links.map(([path, label, waiting]) => ui`<a href="${esc(path)}"${pathname === path || (path !== "/" && pathname?.startsWith(`${path}/`)) ? ' aria-current="page"' : ""}>${esc(tr(label))}${waiting > 0 ? ui` <span class="nav-badge"><span aria-hidden="true">${waiting}</span><span class="visually-hidden">: ${waiting} ${waiting === 1 ? tr("aanvraag wacht") : tr("aanvragen wachten")}</span></span>` : ""}</a>`).join("")}</nav>`
+		? ui`<nav class="management-nav" aria-label="Beheernavigatie">${links.map(([path, label, waiting]) => ui`<a href="${esc(path)}"${at === path || (path !== "/" && at?.startsWith(`${path}/`)) ? ' aria-current="page"' : ""}>${esc(tr(label))}${waiting > 0 ? ui` <span class="nav-badge"><span aria-hidden="true">${waiting}</span><span class="visually-hidden">: ${waiting} ${waiting === 1 ? tr("aanvraag wacht") : tr("aanvragen wachten")}</span></span>` : ""}</a>`).join("")}</nav>`
 		: "";
 	return ui`<!doctype html><html lang="${uiLocale()}" data-saving="${esc(tr("Bezig met opslaan…"))}" data-access-unavailable="${esc(tr("Je toegang kan nu niet worden gecontroleerd. Vernieuw de pagina om opnieuw te proberen."))}" data-connection-lost="${esc(tr("Verbinding verbroken. Vernieuw de pagina om je toegang opnieuw te controleren."))}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} — Breinhap beheer</title><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/locale-selector.css"><script src="/locale-selector.js" defer></script><script src="/theme.js"></script><script src="/session.js" defer></script><script src="/editor.js" defer></script></head><body class="management-body"><a class="skip" href="#inhoud">Naar inhoud</a>${header({ lang: uiLocale(), name: tr("Breinhap beheer"), href: "/", navigation: nav, tools: ui`<a class="web-link" href="${websiteHome(uiLocale())}">Breinhap web</a>${languageSelector(uiLocale(), pathname ?? "/", search)}${account}` })}<main id="inhoud" tabindex="-1" class="management-main"><h1>${esc(title)}</h1><div class="page-content">${content}</div></main>${managementFooter(esc(manifest.version))}</body></html>`;
 }
@@ -169,6 +178,8 @@ export function createHandler({
 	learner = practiceStore ? new PracticeLearner(practiceStore) : undefined,
 	// breinhap#30: imports, on the same content store
 	imports = content ? new ImportStore({ content }) : undefined,
+	// breinhap#156: missions being made step by step
+	drafts = directory ? new StudioDrafts({ directory }) : undefined,
 	// breinhap#29: uploads (private object store + virus scanner); absent, the page says it is not set up
 	uploads,
 	// breinhap#31: text extraction from uploaded PDF/DOCX files, on the uploads' storage
@@ -619,7 +630,7 @@ export function createHandler({
 		// breinhap#27: the content library (its forms POST, so it comes before the GET-only routes)
 		if (
 			identity &&
-			(url.pathname === "/bibliotheek" || url.pathname.startsWith("/bibliotheek/"))
+			(url.pathname === "/bibliotheek" || url.pathname.startsWith("/bibliotheek/") || isStudioPath(url.pathname))
 		) {
 			let access;
 			try {
@@ -650,10 +661,11 @@ export function createHandler({
 				);
 			// uploads read their own (multipart) bodies, so they come before the library's form reader
 			const result =
+				(await handleStudio(req, url, { identity, directory, content, assignments, practice, drafts })) ??
 				(await handleUploads(req, url, { identity, uploads, extractions })) ??
 				(await handleImports(req, url, { identity, imports })) ??
 				(await handleExtractions(req, url, { identity, extractions })) ??
-				(await handleLibrary(req, url, { identity, content, publishing, assignments, practice, extractions }));
+				(await handleLibrary(req, url, { identity, content, publishing, assignments, practice, extractions, drafts }));
 			if (result.raw) return send(result.status, result.body, result.type, result.headers);
 			if (result.status === 303)
 				return send(303, "", undefined, result.headers);
@@ -844,6 +856,29 @@ export function createHandler({
 					waiting
 						? ui`<strong>${waiting} ${waiting === 1 ? tr("aanvraag wacht") : tr("aanvragen wachten")} op jouw goedkeuring.</strong> <a href="/beheer">Aanvragen bekijken in Toegang beheren</a> · <a href="/bibliotheek/openbaar">Openbare missies op breinhap.com</a> · <a href="/bibliotheek/toewijzen">Voortgang van toewijzingen</a>`
 						: ui`Je beheerwerkplek is klaar. Er wachten geen aanvragen. <a href="/beheer">Toegang beheren</a> · <a href="/bibliotheek/openbaar">Openbare missies op breinhap.com</a> · <a href="/bibliotheek/toewijzen">Voortgang van toewijzingen</a>`,
+					url.pathname,
+					req.managementSession,
+				),
+			);
+		}
+		const audience = audienceOf(req.managementSession?.role);
+		if (audience && (url.pathname === "/" || url.pathname === "/leerlingen")) {
+			if (!directory) return send(200, directoryUnavailable(req.managementSession));
+			const principal = await identity?.principal(req);
+			if (!principal)
+				return send(403, page(tr("Geen toegang"), tr("Je hebt geen toegang tot deze pagina.")));
+			const notice = url.searchParams.get("gegeven") === "1" ? ui`<div class="notice" role="status"><p>${tr("De missie is gegeven.")} <a href="/voortgang">${tr("Voortgang bekijken")}</a></p></div>` : "";
+			return send(
+				200,
+				page(
+					audience.words.home,
+					homePage({
+						audience,
+						...(await homeData(principal, { directory, assignments, learnerAccounts })),
+						csrf: req.managementSession.csrf,
+						studentSignIn: Boolean(student),
+						notice,
+					}),
 					url.pathname,
 					req.managementSession,
 				),
