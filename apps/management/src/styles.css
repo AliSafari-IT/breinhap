@@ -688,6 +688,16 @@ button.secondary {
 	border: 0;
 }
 
+.auth-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .75rem;
+	margin-top: 1rem;
+}
+.auth-actions form {
+	margin: 0;
+}
+
 /* Eén herkenbare Breinhap-shell voor alle werkplekpagina's. */
 .management-body {
 	min-height: 100vh;
