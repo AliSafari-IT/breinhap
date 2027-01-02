@@ -12,17 +12,17 @@ const LANGUAGES = [
   ["de/", "de-BE", "/de/", "de", "en/"],
 ];
 
-test("every language says honestly what the web offers today: a try-out with example missions, full missions later", () => {
+test("every language says honestly what the web offers today: a try-out with example missions, and assignments with a code from age 13", () => {
   for (const [folder, language, , , ] of LANGUAGES) {
     const html = read(`${folder}index.html`);
-    assert.ok(html.includes(`<html lang="${language}">`), folder);
+    assert.ok(html.includes(`<html lang="${language}" data-student-route>`), folder);
     assert.ok(html.indexOf('class="release-banner"') < html.indexOf('<main id="main"'), folder);
     assert.doesNotMatch(html, /play\.google\.com|<form\b|role="alert"/);
   }
-  assert.match(read("index.html"), /de volledige missies in je browser komen later/);
-  assert.match(read("en/index.html"), /the full missions in your browser come later/);
-  assert.match(read("fr/index.html"), /les missions complètes dans votre navigateur viendront plus tard/);
-  assert.match(read("de/index.html"), /die vollständigen Missionen im Browser folgen später/);
+  assert.match(read("index.html"), /Kies dan Leerling aanmelden en typ je code \(vanaf 13 jaar\)/);
+  assert.match(read("en/index.html"), /choose Student sign-in and type your code \(from age 13\)/);
+  assert.match(read("fr/index.html"), /Choisissez Connexion élève et tapez votre code \(à partir de 13 ans\)/);
+  assert.match(read("de/index.html"), /Wählen Sie Schüleranmeldung und geben Sie Ihren Code ein \(ab 13 Jahren\)/);
 });
 
 test("every language has the try-out in its own words, with no inline script and nothing sent", () => {
@@ -100,6 +100,7 @@ test("static pages fit the existing CSP and all local assets exist", () => {
     // No inline script that runs. The example's JSON data block (type="application/json") is data the CSP does not execute.
     assert.doesNotMatch(html, /<style\b|\sstyle=|\son\w+=|<script(?![^>]*(?:src=|type="application\/json"))/);
     for (const [, path] of html.matchAll(/(?:src|href)="(\/[^"#]*)"/g)) {
+      if (path === "/p/mijn") continue; // served by management's learner handler, not by this site
       const target = path.endsWith("/") ? `${path}index.html` : path;
       assert.ok(existsSync(new URL(`../dist${target}`, import.meta.url)), `${file}: ${path}`);
     }

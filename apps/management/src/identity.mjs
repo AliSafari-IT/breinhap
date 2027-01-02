@@ -84,7 +84,7 @@ export function createIdentity({
 	store,
 	audit = store ? store.audit.bind(store) : async () => {},
 	now = Date.now,
-	/** breinhap#135: students may sign in on breinhap.com/p. Off until Breinhap's owner switches it on. */
+	/** breinhap#135: students may sign in on breinhap.com/p. The server turns it on unless BREINHAP_STUDENT_SIGN_IN is "0". */
 	studentSignIn = false,
 	version = "",
 }) {
