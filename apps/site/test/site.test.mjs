@@ -107,6 +107,11 @@ test("the legal pages exist in both languages, with the same sections, and the f
   }
 });
 
+test("the legal texts cover students with a code on breinhap.com: 13+, what is kept, who sees it, and how to delete it", () => {
+  for (const [lang, texts] of [["nl", { privacy: /Voor leerlingen met een code.*13 jaar of ouder.*hoogstens 90 dagen na het einde/s, deletion: /Als leerling met een code.*Wis al mijn voortgang/s, terms: /met een code is voor leerlingen van 13 jaar of ouder/, cookies: /__Secure-bh-student/ }], ["en", { privacy: /For students with a code.*aged 13 or older.*at most 90 days after an assignment ends/s, deletion: /As a student with a code.*Clear all my progress/s, terms: /with a code is for students aged 13 or older/, cookies: /__Secure-bh-student/ }]])
+    for (const [page, text] of Object.entries(texts)) assert.match(read(fileFor(routes[page][lang])), text, `${lang} ${page}`);
+});
+
 test("search and share metadata: Open Graph, x-default, JSON-LD on the home pages, 404 not indexed", () => {
   for (const lang of ["nl", "en"]) {
     const html = read(fileFor(routes.home[lang]));
@@ -137,18 +142,18 @@ test("both introduction languages expose public web and restricted adult entry p
  }
 });
 
-test("the home pages sketch the coming student web flow, with the free and 13+ notes, in both languages", () => {
+test("the home pages sketch the student web flow, with the free and 13+ notes, in both languages", () => {
   for (const [file, title, free, age] of [
-    ["index.html", "Binnenkort: je opdrachten op het web", /volledig gratis: er is geen enkele geldtransactie tussen gebruikers en Breinhap/, /alleen gebruikt worden door leerlingen van 13 jaar of ouder/],
-    ["en/index.html", "Coming soon: your assignments on the web", /completely free: no money changes hands between users and Breinhap/, /only be used by students aged 13 or older/],
+    ["index.html", "Je opdrachten op het web", /volledig gratis: er is geen enkele geldtransactie tussen gebruikers en Breinhap/, /alleen gebruikt worden door leerlingen van 13 jaar of ouder/],
+    ["en/index.html", "Your assignments on the web", /completely free: no money changes hands between users and Breinhap/, /only be used by students aged 13 or older/],
   ]) {
     const html = readFileSync(new URL(`../dist/${file}`, import.meta.url), "utf8");
     const section = html.match(/<section id="leerlingen".*?<\/section>/s)[0];
     assert.ok(section.includes(`<h2 id="students-title">${title}</h2>`), file);
-    assert.equal((section.match(/<li class="sketch">/g) ?? []).length, 5, file);
+    assert.equal((section.match(/<li class="sketch">/g) ?? []).length, 4, file);
     // the mock screens are decoration; the captions carry the meaning
-    assert.equal((section.match(/<div class="sk-frame" aria-hidden="true">/g) ?? []).length, 5, file);
-    assert.equal((section.match(/<figcaption>/g) ?? []).length, 5, file);
+    assert.equal((section.match(/<div class="sk-frame" aria-hidden="true">/g) ?? []).length, 4, file);
+    assert.equal((section.match(/<figcaption>/g) ?? []).length, 4, file);
     assert.match(section, free, file);
     assert.match(section, age, file);
     assert.doesNotMatch(section, /style=|<style/);
