@@ -44,7 +44,7 @@ const copy = {
     studentSignIn: "Leerling aanmelden", studentMine: "Mijn opdrachten",
     login: "Aanmelden", register: "Account aanmaken", account: "Account", manage: "Breinhap beheer", myAccount: "Mijn account", switchAccount: "Wissel van account", legalNav: "Juridisch",
     title: "Leren in kleine happen.", intro: "Een rustige plek om te beginnen, één kleine stap tegelijk.",
-    badge: "Binnenkort op het web", notice: "We bouwen Breinhap stap voor stap. Hieronder kun je uitproberen hoe Breinhap werkt, met voorbeeldmissies; de volledige missies in je browser komen later.",
+    badge: "Opdrachten op het web", notice: "Kreeg je een code van je ouder, begeleider of leerkracht? Kies dan Leerling aanmelden en typ je code (vanaf 13 jaar). Hieronder kun je uitproberen hoe Breinhap werkt, met voorbeeldmissies.",
     text: "Breinhap helpt je om te starten met studeren. Korte missies, duidelijke stappen en ruimte om op je eigen tempo te leren.",
     next: "Wat je straks kunt verwachten", cards: [
       ["Eén korte missie", "Een behapbare stap die past bij de tijd en energie die je hebt."],
@@ -61,7 +61,7 @@ const copy = {
     studentSignIn: "Student sign-in", studentMine: "My assignments",
     login: "Sign in", register: "Create account", account: "Account", manage: "Breinhap management", myAccount: "My account", switchAccount: "Switch account", legalNav: "Legal",
     title: "Learning in small bites.", intro: "A calm place to start, one small step at a time.",
-    badge: "Coming soon to the web", notice: "We are building Breinhap step by step. Below you can try how Breinhap works, with example missions; the full missions in your browser come later.",
+    badge: "Assignments on the web", notice: "Did you get a code from your parent, tutor or teacher? Then choose Student sign-in and type your code (from age 13). Below you can try how Breinhap works, with example missions.",
     text: "Breinhap helps you get started with studying. Short missions, clear steps and room to learn at your own pace.",
     next: "What to look forward to", cards: [
       ["One short mission", "A manageable step that fits the time and energy you have."],
@@ -78,7 +78,7 @@ const copy = {
     studentSignIn: "Connexion élève", studentMine: "Mes devoirs",
     login: "Se connecter", register: "Créer un compte", account: "Compte", manage: "Gestion Breinhap", myAccount: "Mon compte", switchAccount: "Changer de compte", legalNav: "Mentions légales",
     title: "Apprendre par petites bouchées.", intro: "Un endroit calme pour commencer, une petite étape à la fois.",
-    badge: "Bientôt sur le web", notice: "Nous construisons Breinhap étape par étape. Vous pouvez ci-dessous essayer le fonctionnement de Breinhap avec des missions d’exemple ; les missions complètes dans votre navigateur viendront plus tard.",
+    badge: "Des devoirs sur le web", notice: "Vous avez reçu un code de votre parent, accompagnateur ou enseignant ? Choisissez Connexion élève et tapez votre code (à partir de 13 ans). Vous pouvez ci-dessous essayer le fonctionnement de Breinhap avec des missions d’exemple.",
     text: "Breinhap vous aide à vous mettre aux études. De courtes missions, des étapes claires et la place d’apprendre à votre rythme.",
     next: "Ce qui vous attend", cards: [
       ["Une courte mission", "Une étape à votre portée, adaptée au temps et à l’énergie dont vous disposez."],
@@ -95,7 +95,7 @@ const copy = {
     studentSignIn: "Schüleranmeldung", studentMine: "Meine Aufgaben",
     login: "Anmelden", register: "Konto erstellen", account: "Konto", manage: "Breinhap-Verwaltung", myAccount: "Mein Konto", switchAccount: "Konto wechseln", legalNav: "Rechtliches",
     title: "Lernen in kleinen Happen.", intro: "Ein ruhiger Ort zum Anfangen, ein kleiner Schritt nach dem anderen.",
-    badge: "Bald im Web", notice: "Wir bauen Breinhap Schritt für Schritt. Unten können Sie ausprobieren, wie Breinhap funktioniert, mit Beispielmissionen; die vollständigen Missionen im Browser folgen später.",
+    badge: "Aufgaben im Web", notice: "Haben Sie einen Code von einem Elternteil, Ihrer Begleitperson oder Lehrkraft? Wählen Sie Schüleranmeldung und geben Sie Ihren Code ein (ab 13 Jahren). Unten können Sie ausprobieren, wie Breinhap funktioniert, mit Beispielmissionen.",
     text: "Breinhap hilft Ihnen beim Einstieg ins Lernen. Kurze Missionen, klare Schritte und Raum, in Ihrem eigenen Tempo zu lernen.",
     next: "Was Sie erwartet", cards: [
       ["Eine kurze Mission", "Ein machbarer Schritt, der zu Ihrer Zeit und Energie passt."],

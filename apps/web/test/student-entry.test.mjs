@@ -8,13 +8,13 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 // breinhap#138: the student entry exists only with the student route. `pnpm test` builds dist/ with the committed
-// switch (off); this file also builds a copy with it on, to check both.
+// switch (on, breinhap#156); this file also builds a copy with it off, to check both.
 const build = fileURLToPath(new URL("../src/build.mjs", import.meta.url));
-const on = mkdtempSync(join(tmpdir(), "breinhap-web-student-"));
-execFileSync(process.execPath, [build], { env: { ...process.env, BREINHAP_STUDENT_ROUTE: "1", BREINHAP_WEB_DIST: on }, stdio: "ignore" });
-after(() => rmSync(on, { recursive: true, force: true }));
-const off = (path) => readFileSync(new URL(`../dist/${path}`, import.meta.url), "utf8");
-const withRoute = (path) => readFileSync(join(on, path), "utf8");
+const without = mkdtempSync(join(tmpdir(), "breinhap-web-student-"));
+execFileSync(process.execPath, [build], { env: { ...process.env, BREINHAP_STUDENT_ROUTE: "0", BREINHAP_WEB_DIST: without }, stdio: "ignore" });
+after(() => rmSync(without, { recursive: true, force: true }));
+const off = (path) => readFileSync(join(without, path), "utf8");
+const withRoute = (path) => readFileSync(new URL(`../dist/${path}`, import.meta.url), "utf8");
 const PAGES = ["index.html", "en/index.html", "fr/index.html", "de/index.html", "404.html"];
 const LABELS = {
   "index.html": ["Leerling aanmelden", "Mijn opdrachten"],
@@ -23,9 +23,9 @@ const LABELS = {
   "de/index.html": ["Schüleranmeldung", "Meine Aufgaben"],
 };
 
-test("the committed switch is off, so nothing points at /p before the edge routes it", () => {
+test("the committed switch is on; with it off, nothing points at /p", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.breinhap.studentRoute, false);
+  assert.equal(pkg.breinhap.studentRoute, true);
   for (const page of PAGES) {
     const html = off(page);
     assert.doesNotMatch(html, /href="\/p[/"]|data-student-route|data-account="student"/, page);
@@ -88,7 +88,7 @@ function run(html, answers) {
     CustomEvent: function () {},
   };
   sandbox.window = sandbox;
-  vm.runInNewContext(readFileSync(join(on, "account.js"), "utf8"), sandbox);
+  vm.runInNewContext(withRoute("account.js"), sandbox);
   return new Promise((resolve) => setImmediate(() => setImmediate(() => resolve({ asked, elements }))));
 }
 

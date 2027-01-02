@@ -986,7 +986,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 			const identity = createIdentity({
 				accounts,
 				store,
-				studentSignIn: env.BREINHAP_STUDENT_SIGN_IN === "1",
+				// breinhap#156: open for 13 and older; "0" closes it again without a release
+				studentSignIn: env.BREINHAP_STUDENT_SIGN_IN !== "0",
 				version: manifest.version,
 			});
 			return { identity, directory, accounts };
