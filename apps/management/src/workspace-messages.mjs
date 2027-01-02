@@ -4105,30 +4105,6 @@ export const MESSAGES = {
 		"fr": "Ce code est valable {0} jours (jusqu’au {1}) et ne fonctionne qu’une fois. Il n’est conservé nulle part : notez-le maintenant.",
 		"de": "Dieser Code ist {0} Tage gültig (bis {1}) und funktioniert nur einmal. Er wird nirgends gespeichert: Notieren Sie ihn jetzt."
 	},
-	"Print of kopieer deze regel voor de leerling:": {
-		"nl": "Print of kopieer deze regel voor de leerling:",
-		"en": "Print or copy this line for the student:",
-		"fr": "Imprimez ou copiez cette ligne pour l’élève :",
-		"de": "Drucken oder kopieren Sie diese Zeile für die Schülerin oder den Schüler:"
-	},
-	"Ga naar breinhap.com, kies": {
-		"nl": "Ga naar breinhap.com, kies",
-		"en": "Go to breinhap.com, choose",
-		"fr": "Allez sur breinhap.com, choisissez",
-		"de": "Gehen Sie zu breinhap.com, wählen Sie"
-	},
-	"Leerling aanmelden": {
-		"nl": "Leerling aanmelden",
-		"en": "Student sign-in",
-		"fr": "Connexion élève",
-		"de": "Schüleranmeldung"
-	},
-	"en typ deze code:": {
-		"nl": "en typ deze code:",
-		"en": "and type this code:",
-		"fr": "et tapez ce code :",
-		"de": "und tippen Sie diesen Code:"
-	},
 	"Terug naar de leerlingen": {
 		"nl": "Terug naar de leerlingen",
 		"en": "Back to the learners",

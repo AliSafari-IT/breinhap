@@ -19,6 +19,7 @@ import {
 	adminDirectoryPage,
 	DIRECTORY_ERRORS,
 	learnersPage,
+	linkCodeAskPage,
 	linkCodePage,
 } from "./directory-pages.mjs";
 import { LearnerAccountError, LearnerAccounts } from "./learner-accounts.mjs";
@@ -460,12 +461,19 @@ export function createHandler({
 					if (!learnerAccounts) return send(404, tr("Niet gevonden"));
 					if (form.getAll("learner").length !== 1) return send(400, tr("Ongeldige leerling."));
 					try {
+						// breinhap#156: 13 and older; without that tick, the question comes first
+						if (form.get("leeftijd") !== "1") {
+							const learner = await learnerAccounts.coveredLearner(adminPrincipal, form.get("learner"));
+							const error = form.has("gevraagd");
+							const ask = linkCodeAskPage(learner, { action: "/beheer/leerlingen/koppelcode", csrf: form.get("csrf"), back: "/beheer/leerlingen", open: Boolean(student), error });
+							return send(error ? 422 : 200, page(tr("Koppelcode maken"), ask, null, req.managementSession));
+						}
 						const created = await learnerAccounts.createCode(adminPrincipal, form.get("learner"));
 						return send(
 							200,
 							page(
 								tr("Koppelcode gemaakt"),
-								linkCodePage(created.learnerName, created, "/beheer/leerlingen"),
+								linkCodePage(created.learnerName, created, "/beheer/leerlingen", { open: Boolean(student) }),
 								null,
 								req.managementSession,
 							),
@@ -708,12 +716,19 @@ export function createHandler({
 			try {
 				if (revoking) await learnerAccounts.revokeCode(principal, form.get("learner"));
 				else {
+					// breinhap#156: 13 and older; without that tick, the question comes first
+					if (form.get("leeftijd") !== "1") {
+						const learner = await learnerAccounts.coveredLearner(principal, form.get("learner"));
+						const error = form.has("gevraagd");
+						const ask = linkCodeAskPage(learner, { action: "/leerlingen/koppelcode", csrf: form.get("csrf"), back: "/leerlingen", open: Boolean(student), error });
+						return send(error ? 422 : 200, page(tr("Koppelcode maken"), ask, url.pathname, req.managementSession));
+					}
 					const created = await learnerAccounts.createCode(principal, form.get("learner"));
 					return send(
 						200,
 						page(
 							tr("Koppelcode gemaakt"),
-							linkCodePage(created.learnerName, created, "/leerlingen"),
+							linkCodePage(created.learnerName, created, "/leerlingen", { open: Boolean(student) }),
 							url.pathname,
 							req.managementSession,
 						),

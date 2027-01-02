@@ -46,7 +46,7 @@ export function linkPage(lang, { csrf, error = "" }) {
 	return layout(
 		lang,
 		t(lang, "stLinkTitle"),
-		`<p>${esc(t(lang, "stLinkIntro"))}</p><form method="post" action="/p/koppelen" autocomplete="off">${hidden("csrf", csrf)}<div class="field"><label for="code">${esc(t(lang, "stLinkCode"))}</label><input id="code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" required></div>${problem(lang, error)}<p><button type="submit">${esc(t(lang, "stLink"))}</button></p></form><p>${esc(t(lang, "stNoCode"))}</p>${signOut(lang, csrf)}`,
+		`<p>${esc(t(lang, "stLinkIntro"))}</p><form method="post" action="/p/koppelen" autocomplete="off">${hidden("csrf", csrf)}<div class="field"><label for="code">${esc(t(lang, "stLinkCode"))}</label><input id="code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" required></div>${problem(lang, error)}<p><button type="submit">${esc(t(lang, "stLink"))}</button></p></form><p>${esc(t(lang, "stNoCode"))}</p><p><a href="/p/account-verwijderen">${esc(t(lang, "gdDeleteTitle"))}</a></p>${signOut(lang, csrf)}`,
 		FOOT,
 	);
 }
@@ -168,8 +168,6 @@ export function saveFailedPage(lang, { action, form }) {
 	);
 }
 
-/** The delete-your-data page of the legal site, in the page's language (nl, or English otherwise). */
-const DELETE_ACCOUNT = (lang) => `https://breinhap.asafarim.site/${lang === "nl" ? "account-verwijderen" : "en/delete-account"}/`;
 const sure = (lang, id) =>
 	`<label class="option"><input type="checkbox" name="zeker" value="1" required id="${id}"> ${esc(t(lang, "gdSure"))}</label>`;
 
@@ -201,7 +199,22 @@ export function dataPage(lang, { csrf, linkedAt, groups = [], error = "" }) {
 	return layout(
 		lang,
 		t(lang, "stMyData"),
-		`<p>${esc(t(lang, "gdIntro"))}</p>${problem(lang, error)}<section class="card"><h2>${esc(t(lang, "gdAccountTitle"))}</h2><p>${esc(t(lang, "gdAccount"))}</p>${linkedAt ? `<p>${esc(t(lang, "gdLinked", day(linkedAt)))}</p>` : ""}</section><h2>${esc(t(lang, "gdProgressTitle"))}</h2>${progress}<section class="card"><h2>${esc(t(lang, "gdKeepTitle"))}</h2><p>${esc(t(lang, "gdKeep"))}</p><p>${esc(t(lang, "gdAdults"))}</p></section><p><a href="/p/mijn/gegevens/download">${esc(t(lang, "gdDownload"))}</a></p><section class="card"><h2>${esc(t(lang, "gdUnlinkTitle"))}</h2><p>${esc(t(lang, "gdUnlinkText"))}</p><form method="post" action="/p/mijn/gegevens/ontkoppelen">${hidden("csrf", csrf)}${sure(lang, "zeker-ontkoppel")}<p><button type="submit" class="secondary">${esc(t(lang, "gdUnlinkTitle"))}</button></p></form></section><section class="card"><h2>${esc(t(lang, "gdDeleteTitle"))}</h2><p>${esc(t(lang, "gdDelete"))} <a href="${DELETE_ACCOUNT(lang)}">${esc(t(lang, "gdDeleteLink"))}</a></p></section>${back(lang)}${signOut(lang, csrf)}`,
+		`<p>${esc(t(lang, "gdIntro"))}</p>${problem(lang, error)}<section class="card"><h2>${esc(t(lang, "gdAccountTitle"))}</h2><p>${esc(t(lang, "gdAccount"))}</p>${linkedAt ? `<p>${esc(t(lang, "gdLinked", day(linkedAt)))}</p>` : ""}</section><h2>${esc(t(lang, "gdProgressTitle"))}</h2>${progress}<section class="card"><h2>${esc(t(lang, "gdKeepTitle"))}</h2><p>${esc(t(lang, "gdKeep"))}</p><p>${esc(t(lang, "gdAdults"))}</p></section><p><a href="/p/mijn/gegevens/download">${esc(t(lang, "gdDownload"))}</a></p><section class="card"><h2>${esc(t(lang, "gdUnlinkTitle"))}</h2><p>${esc(t(lang, "gdUnlinkText"))}</p><form method="post" action="/p/mijn/gegevens/ontkoppelen">${hidden("csrf", csrf)}${sure(lang, "zeker-ontkoppel")}<p><button type="submit" class="secondary">${esc(t(lang, "gdUnlinkTitle"))}</button></p></form></section><section class="card"><h2>${esc(t(lang, "gdDeleteTitle"))}</h2><p>${esc(t(lang, "gdDelete"))}</p><p><a href="/p/account-verwijderen">${esc(t(lang, "gdDeleteTitle"))}</a></p></section>${back(lang)}${signOut(lang, csrf)}`,
 		FOOT,
 	);
+}
+
+/** GET /p/account-verwijderen (breinhap#156): what goes, what stays, one tick and one button. */
+export function deletePage(lang, { csrf, back: href, error = "" }) {
+	return layout(
+		lang,
+		t(lang, "gdDeleteTitle"),
+		`<p>${esc(t(lang, "gdDeleteGone"))}</p><p>${esc(t(lang, "gdDeleteStays"))}</p>${problem(lang, error)}<form method="post" action="/p/account-verwijderen">${hidden("csrf", csrf)}${sure(lang, "zeker-verwijder")}<p><button type="submit">${esc(t(lang, "gdDeleteTitle"))}</button></p></form><p><a href="${href}">${esc(t(lang, "gdDeleteBack"))}</a></p>`,
+		FOOT,
+	);
+}
+
+/** The account is gone; so is the session, so the only ways on are public. */
+export function deletedPage(lang) {
+	return layout(lang, t(lang, "gdDeletedTitle"), `<p role="status">${esc(t(lang, "gdDeletedText"))}</p><p><a href="https://breinhap.com/">breinhap.com</a></p>`, FOOT);
 }

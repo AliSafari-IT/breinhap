@@ -438,12 +438,31 @@ const M = {
 	],
 	gdDeleteTitle: ["Je account verwijderen", "Delete your account", "Supprimer votre compte", "Dein Konto löschen"],
 	gdDelete: [
-		"Wil je ook je Breinhap-account verwijderen? Dat staat hier uitgelegd:",
-		"Do you also want to delete your Breinhap account? It is explained here:",
-		"Vous voulez aussi supprimer votre compte Breinhap ? C’est expliqué ici :",
-		"Möchtest du auch dein Breinhap-Konto löschen? Das wird hier erklärt:",
+		"Je kunt je Breinhap-account zelf verwijderen. Je koppeling en je voortgang gaan dan mee weg.",
+		"You can delete your Breinhap account yourself. Your link and your progress go with it.",
+		"Vous pouvez supprimer vous-même votre compte Breinhap. Votre liaison et votre progression disparaissent aussi.",
+		"Du kannst dein Breinhap-Konto selbst löschen. Deine Verbindung und dein Fortschritt werden dann auch gelöscht.",
 	],
-	gdDeleteLink: ["Je gegevens verwijderen", "Delete your data", "Supprimer vos données", "Deine Daten löschen"],
+	gdDeleteGone: [
+		"We wissen je e-mailadres, je account, je koppeling en al je voortgang. Dat gebeurt meteen.",
+		"We delete your e-mail address, your account, your link and all your progress. This happens at once.",
+		"Nous effaçons votre adresse e-mail, votre compte, votre liaison et toute votre progression. C’est immédiat.",
+		"Wir löschen deine E-Mail-Adresse, dein Konto, deine Verbindung und deinen ganzen Fortschritt. Das passiert sofort.",
+	],
+	gdDeleteStays: [
+		"Het leerlingprofiel dat je leerkracht, begeleider of ouder maakte, met je naam en je jaar, blijft op hun lijst. Wil je dat ook weg? Vraag het aan hen.",
+		"The student profile your teacher, tutor or parent made, with your name and year, stays on their list. Do you want that gone too? Ask them.",
+		"Le profil d’élève créé par votre enseignant, accompagnateur ou parent, avec votre nom et votre année, reste sur leur liste. Vous voulez aussi le supprimer ? Demandez-le-leur.",
+		"Das Schülerprofil, das deine Lehrkraft, Begleitperson oder dein Elternteil angelegt hat, mit deinem Namen und deinem Jahr, bleibt auf deren Liste. Soll das auch weg? Frag sie.",
+	],
+	gdDeleteBack: ["Terug, niets verwijderen", "Back, delete nothing", "Retour, ne rien supprimer", "Zurück, nichts löschen"],
+	gdDeletedTitle: ["Je account is verwijderd", "Your account is deleted", "Votre compte est supprimé", "Dein Konto ist gelöscht"],
+	gdDeletedText: [
+		"Je e-mailadres, je koppeling en je voortgang zijn gewist. Wil je later opnieuw beginnen, dan maak je een nieuw account.",
+		"Your e-mail address, your link and your progress are deleted. If you want to start again later, you make a new account.",
+		"Votre adresse e-mail, votre liaison et votre progression sont effacées. Si vous voulez recommencer plus tard, vous créerez un nouveau compte.",
+		"Deine E-Mail-Adresse, deine Verbindung und dein Fortschritt sind gelöscht. Willst du später neu anfangen, legst du ein neues Konto an.",
+	],
 };
 
 /** A learner message in `lang` with `{n}` slots filled. Unknown languages fall back to Dutch. */

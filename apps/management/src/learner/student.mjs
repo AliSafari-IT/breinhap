@@ -18,6 +18,8 @@ import {
 	changedPage,
 	codePage,
 	dataPage,
+	deletedPage,
+	deletePage,
 	linkPage,
 	maskEmail,
 	minePage,
@@ -39,6 +41,7 @@ import {
  *   GET      /p/mijn/gegevens/download   the same as JSON
  *   POST     /p/mijn/gegevens/wissen     clear the progress of one assignment, or all of it
  *   POST     /p/mijn/gegevens/ontkoppelen  end the link to the learner profile (progress is deleted)
+ *   GET/POST /p/account-verwijderen  delete the account, linked or not (breinhap#156)
  *   POST     /p/afmelden         sign out
  *   GET      /p/session          { active, initials } for the breinhap.com navbar (breinhap#138)
  *
@@ -61,10 +64,11 @@ export const STUDENT_COOKIE = "__Secure-bh-student";
 const LOGIN = "__Secure-bh-login";
 const FORM = "__Secure-bh-form";
 const DATA = "/p/mijn/gegevens";
+const DELETE = "/p/account-verwijderen";
 // breinhap#138: the website's navbar asks this, same-origin, whether a student is signed in
 const SESSION = "/p/session";
-const GETS = new Set(["/p/aanmelden", "/p/aanmelden/code", "/p/koppelen", "/p/mijn", DATA, `${DATA}/download`, SESSION]);
-const POSTS = new Set(["/p/aanmelden", "/p/aanmelden/code", "/p/koppelen", "/p/afmelden", `${DATA}/wissen`, `${DATA}/ontkoppelen`]);
+const GETS = new Set(["/p/aanmelden", "/p/aanmelden/code", "/p/koppelen", "/p/mijn", DATA, `${DATA}/download`, DELETE, SESSION]);
+const POSTS = new Set(["/p/aanmelden", "/p/aanmelden/code", "/p/koppelen", "/p/afmelden", `${DATA}/wissen`, `${DATA}/ontkoppelen`, DELETE]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // breinhap#136: one assignment by its opaque id. Only GET and POST of exactly this shape.
 const ASSIGNMENT = /^\/p\/mijn\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i;
@@ -335,6 +339,28 @@ export function createStudentRoutes({
 				if (!session.learnerId) return redirect("/p/koppelen");
 				const list = await assignments.availableForLearner(session.learnerId);
 				return html(200, minePage(lang, { csrf: session.saved.csrf, catalogue, assignments: list, status: await statusFor(session.learnerId, list) }));
+			}
+
+			// breinhap#156: deleting the account, also for someone who never typed a link code. The link and the
+			// progress go first: if the account then can't be deleted, the same button finishes the job.
+			if (path === DELETE) {
+				if (!session) return redirect("/p/aanmelden", stale);
+				const { csrf, sub } = session.saved;
+				const back = home(session) === "/p/mijn" ? DATA : "/p/koppelen";
+				if (isGet) return html(200, deletePage(lang, { csrf, back }));
+				if (form.csrf !== csrf) return send(403, "Forbidden", TEXT);
+				if (form.zeker !== "1") return html(400, deletePage(lang, { csrf, back, error: "gdSureError" }));
+				// someone who asked for an adult role uses this account on management too
+				if (await adultAccount(sub)) {
+					await store.destroyStudentSession(session.id);
+					return html(403, adultPage(lang), [clear(STUDENT_COOKIE)]);
+				}
+				await learnerAccounts.unlinkSelf(sub);
+				await auth.deleteAccount(sub);
+				// sessions on other devices end at their next request: the account is no longer active
+				await store.destroyStudentSession(session.id);
+				await audit("student.account_delete", sub);
+				return html(200, deletedPage(lang), [clear(STUDENT_COOKIE)]);
 			}
 
 			// breinhap#36: the student's own data, and the controls over it

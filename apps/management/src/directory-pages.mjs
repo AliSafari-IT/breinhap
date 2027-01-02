@@ -65,14 +65,29 @@ const noState = [];
  * the database — so this page says to note it now. The printable sentence is what the adult hands
  * to the student.
  */
-export function linkCodePage(learnerName, created, back) {
+export function linkCodePage(learnerName, created, back, { open = true } = {}) {
 	const grouped = displayCode(created.code);
-	return ui`Koppelcode voor <strong>${esc(learnerName)}</strong>.</p>
+	const code = `<strong>${grouped}</strong>`;
+	return ui`Koppelcode voor <strong>${esc(learnerName)}</strong>.</p>${open ? "" : closedNotice()}
 <p><label>Koppelcode <input readonly value="${grouped}" aria-label="${tr("Koppelcode")}"></label></p>
 <p>Deze code is ${CODE_TTL_DAYS} dagen geldig (tot ${day(created.expiresAt)}) en werkt maar één keer. Ze staat nergens opgeslagen: noteer haar nu.</p>
-<p>Print of kopieer deze regel voor de leerling:</p>
-<p class="notice">Ga naar breinhap.com, kies <em>Leerling aanmelden</em> en typ deze code: <strong>${grouped}</strong></p>
-<p><a href="${back}">${tr("Terug naar de leerlingen")}</a><p>`;
+<h2>Zo begint de leerling</h2>
+<ol><li>${tr("Ga naar breinhap.com en kies Leerling aanmelden.")}</li><li>${tr("Vul je e-mailadres in. Typ daarna de code van 6 cijfers uit je mailbox.")}</li><li>${tr("Typ deze koppelcode: {0}. Dat doe je maar één keer.", code)}</li><li>${tr("Kies een opdracht bij Mijn opdrachten en druk op Starten.")}</li></ol>
+<p><a href="${back}">${tr("Terug naar de leerlingen")}</a>`;
+}
+
+const closedNotice = () => `<p class="notice" role="note">${tr("Leerlingen kunnen zich nog niet aanmelden op breinhap.com. Je kunt missies al klaarzetten; ze verschijnen zodra dat opengaat.")}</p>`;
+
+/**
+ * Asked before every link code (breinhap#156): student accounts are for 13 and older. The answer is a condition
+ * for making the code and is not stored; the profile keeps only a name and a school year.
+ */
+export function linkCodeAskPage(learner, { action, csrf, back, open = true, error = false }) {
+	return `${tr("Met een koppelcode koppelt {0} een eigen account op breinhap.com aan dit profiel. Daarvoor is een eigen e-mailadres nodig.", `<strong>${esc(learner.displayName)}</strong>`)}</p>${open ? "" : closedNotice()}
+<p>${tr("Dat kan vanaf 13 jaar. Voor jongere leerlingen kan het nog niet. Breinhap bewaart je antwoord niet.")}</p>
+<p>${tr("Je ziet later of een missie begonnen of klaar is, niet de antwoorden.")}</p>${error ? `<p class="error" role="alert">${tr("Vink eerst aan dat de leerling 13 jaar of ouder is.")}</p>` : ""}
+<form method="post" action="${esc(action)}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="learner" value="${esc(learner.id)}"><input type="hidden" name="gevraagd" value="1"><label class="option"><input type="checkbox" name="leeftijd" value="1" required> ${tr("{0} is 13 jaar of ouder", esc(learner.displayName))}</label><button>${tr("Koppelcode maken")}</button></form>
+<p><a href="${back}">${tr("Terug naar de leerlingen")}</a>`;
 }
 
 /** The administrator's page. `content` goes inside the shell's paragraph, hence the leading </p>. */

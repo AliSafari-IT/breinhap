@@ -422,6 +422,7 @@ const STUDENT_MATRIX = [
 	["GET /p/mijn/{nobody}",                  "student-login", "link-first",  "missing", "missing", "student-login"],
 	["GET /p/mijn/gegevens",                  "student-login", "link-first",  "ok",      "ok",      "student-login"],
 	["GET /p/mijn/gegevens/download",         "student-login", "link-first",  "ok",      "ok",      "student-login"],
+	["GET /p/account-verwijderen",      "student-login", "ok",          "ok",      "ok",      "student-login"],
 	["GET /p/session",                        "ok",            "ok",          "ok",      "ok",      "ok"],
 	["GET /",                                 "missing",       "missing",     "missing", "missing", "missing"],
 	["GET /bibliotheek",                      "missing",       "missing",     "missing", "missing", "missing"],
@@ -720,8 +721,9 @@ test("end to end: upload and import, review, publish, assign, a link code, the s
 	assert.match((await teacher.get("/bibliotheek/toewijzen")).body, /0 van 2 klaar/);
 
 	// 8. the administrator makes Lina's link code; it is shown once
-	const made = await boss.post("/beheer/leerlingen/koppelcode", { learner: lina });
+	const made = await boss.post("/beheer/leerlingen/koppelcode", { learner: lina, leeftijd: "1" });
 	assert.equal(made.status, 200);
+	assert.doesNotMatch(made.body, /kunnen zich nog niet aanmelden/);
 	const code = /value="([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{2})"/.exec(made.body)?.[1];
 	assert.ok(code);
 
@@ -949,6 +951,10 @@ test("browser, keyboard only at 320, 390 and 1280 px: the student's homework and
 			await page.goto(`${PUBLIC}/p/mijn/gegevens`);
 			assert.equal(await page.getByRole("main").count(), 1);
 			await fits("/p/mijn/gegevens");
+			await reach("Je account verwijderen");
+			assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "Je account verwijderen");
+			await fits("/p/account-verwijderen");
+			if (process.env.STUDIO_SHOTS) await page.screenshot({ path: `${process.env.STUDIO_SHOTS}/delete-${width}.png`, fullPage: true });
 
 			// the teacher's overview on management, at the same width
 			await page.goto(`${ORIGIN}/bibliotheek/toewijzen`);

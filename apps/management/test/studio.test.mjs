@@ -636,6 +636,21 @@ test("browser: keyboard only, without JavaScript, from 320 px, in light and dark
 				assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1, path);
 				if (process.env.STUDIO_SHOTS) await page.screenshot({ path: `${process.env.STUDIO_SHOTS}/${width}-${colorScheme}-${path.replace(/[^a-z]+/g, "_").slice(0, 30)}.png`, fullPage: true });
 			}
+			// a link code: first the question about 13 and older, then the code with the steps for the child
+			const fits = async (name) => {
+				const metrics = await (await context.newCDPSession(page)).send("Page.getLayoutMetrics");
+				assert.ok(metrics.cssContentSize.width <= width, `${name} is ${metrics.cssContentSize.width}px wide at ${width}px`);
+				if (process.env.STUDIO_SHOTS) await page.screenshot({ path: `${process.env.STUDIO_SHOTS}/${width}-${colorScheme}-${name}.png`, fullPage: true });
+			};
+			await page.goto(`${ORIGIN}/`);
+			const account = page.locator("details", { has: page.getByRole("button", { name: /^(Koppelcode maken|Nieuwe code)$/ , includeHidden: true }) }).first();
+			await account.locator("summary").click();
+			await account.getByRole("button", { name: /^(Koppelcode maken|Nieuwe code)$/ }).click();
+			await page.getByRole("checkbox", { name: /is 13 jaar of ouder/ }).check();
+			await fits("code-question");
+			await page.getByRole("button", { name: "Koppelcode maken" }).click();
+			await page.getByText("Ga naar breinhap.com en kies Leerling aanmelden.").waitFor();
+			await fits("code");
 			// the whole of giving a mission with Tab and Enter
 			const press = async (name) => {
 				for (let i = 0; i < 80; i++) {

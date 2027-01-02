@@ -180,6 +180,26 @@ export function createAccounts({ pool, secret, mailer, now = Date.now, onSecurit
 				await ask(students, STUDENT_ORIGIN, "/logout", { cookie: done.cookies.map((c) => c.split(";")[0]).join("; ") }).catch(() => {});
 				return { ok: true, sub: done.body.user.id, email: done.body.user.email };
 			},
+			/**
+			 * Deletes a student's account: the address with everything that hangs on it (the tables cascade), its codes,
+			 * and the person in app-auth's log. The same steps as app-auth 1.0.0's own "delete my account", which needs an
+			 * app-auth session and students have none (learner/student.mjs checks theirs). Safe to repeat.
+			 */
+			async deleteAccount(sub) {
+				const db = await pool.connect();
+				try {
+					await db.query("BEGIN");
+					const { rows } = await db.query("DELETE FROM app_auth_users WHERE id = $1 RETURNING email", [sub]);
+					if (rows[0]) await db.query("DELETE FROM app_auth_codes WHERE email = $1", [rows[0].email]);
+					await db.query("UPDATE app_auth_audit SET user_id = NULL WHERE user_id = $1", [sub]);
+					await db.query("COMMIT");
+				} catch (error) {
+					await db.query("ROLLBACK").catch(() => {});
+					throw error;
+				} finally {
+					db.release();
+				}
+			},
 		},
 		purge: () => adults.purge(),
 	};

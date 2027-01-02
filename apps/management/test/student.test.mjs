@@ -1443,7 +1443,7 @@ test("progress: the student's own data page shows what is stored, downloads it, 
 	assert.match(page.body, /Wat is een prikkel\?: Bezig · 1 antwoord\(en\) · begonnen op /);
 	assert.match(page.body, /90 dagen nadat een opdracht afloopt of wordt ingetrokken/);
 	assert.match(page.body, /ziet je antwoorden en je score niet/);
-	assert.match(page.body, /href="https:\/\/breinhap\.asafarim\.site\/account-verwijderen\/"/);
+	assert.match(page.body, /href="\/p\/account-verwijderen"/);
 	assert.doesNotMatch(page.body, /lina@school\.example|Lina|ouder-/, "no e-mail address, profile name or adult");
 	assert.doesNotMatch(page.body, /<script(?! src="\/p\/assets\/demo-banner\.js"><\/script>)|style=|<style/);
 
@@ -1482,6 +1482,57 @@ test("progress: the student's own data page shows what is stored, downloads it, 
 	// the same learner can be linked again with a new code
 	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
 	assert.equal((await b.get("/p/mijn")).status, 200);
+});
+
+test("a student deletes their account: the link, the progress and every session end at once; the profile stays", async () => {
+	const w = await world();
+	const { learnerId, b, path } = await assignedStudent(w);
+	await b.post(path, formFor((await b.get(path)).body, "start"));
+	const email = "lina@school.example";
+	const sub = w.people.subOf(email);
+	const phone = browser(w);
+	assert.equal((await phone.signIn(email)).location, "/p/mijn");
+
+	const page = await b.get("/p/account-verwijderen");
+	assert.equal(page.status, 200);
+	assert.match(page.body, /<h1>Je account verwijderen<\/h1>/);
+	assert.match(page.body, /blijft op hun lijst/);
+	const csrf = b.csrf(page.body);
+	assert.equal((await b.post("/p/account-verwijderen", { zeker: "1" })).status, 403);
+	assert.equal((await b.post("/p/account-verwijderen", { csrf, zeker: "1" }, { origin: ORIGIN })).status, 403);
+	assert.match((await b.post("/p/account-verwijderen", { csrf })).body, /role="alert">Vink eerst aan/);
+	assert.equal((await progressRows(learnerId)).length, 1, "nothing is gone without the tick");
+
+	// the account database is down after the link ended: it says so, and the same button finishes the job
+	w.people.unavailable = true;
+	assert.equal((await b.post("/p/account-verwijderen", { csrf, zeker: "1" })).status, 503);
+	assert.equal(w.people.subOf(email), sub);
+	w.people.unavailable = false;
+	const gone = await b.post("/p/account-verwijderen", { csrf, zeker: "1" });
+	assert.equal(gone.status, 200);
+	assert.match(gone.body, /<h1>Je account is verwijderd<\/h1>/);
+	assert.ok(!b.jar.has(STUDENT));
+	assert.equal(w.people.subOf(email), undefined);
+	assert.deepEqual(await progressRows(learnerId), []);
+	assert.equal((await phone.get("/p/mijn")).location, "/p/aanmelden", "the other device is signed out too");
+	assert.ok((await w.directory.overview(adminPrincipal)).learners.some((l) => l.id === learnerId));
+
+	// the same address starts afresh, and can delete again without ever typing a link code
+	const again = browser(w);
+	assert.equal((await again.signIn(email)).location, "/p/koppelen");
+	assert.notEqual(w.people.subOf(email), sub);
+	const link = await again.get("/p/koppelen");
+	assert.match(link.body, /href="\/p\/account-verwijderen"/);
+	assert.equal((await again.post("/p/account-verwijderen", { csrf: again.csrf(link.body), zeker: "1" })).status, 200);
+	assert.equal(w.people.subOf(email), undefined);
+
+	// someone who meanwhile asked for an adult role uses the account elsewhere: not deleted here
+	const waiting = browser(w);
+	await waiting.signIn(email);
+	await w.store.requestRole(w.people.subOf(email), "breinhap.parent", { firstName: "Jan", lastName: "P", email });
+	const refused = await waiting.post("/p/account-verwijderen", { csrf: waiting.csrf((await waiting.get("/p/koppelen")).body), zeker: "1" });
+	assert.equal(refused.status, 403);
+	assert.ok(w.people.subOf(email));
 });
 
 test("progress retention: 90 days after revocation or the window's end; at once on archive and on an administrator's unlink", async () => {

@@ -309,6 +309,12 @@ test("students: off unless switched on; then a code, their own session, and no w
 	assert.equal((await browser(w).request("/", { cookie: student })).location, "/login");
 	await w.people.setDisabled(rows[0].id, true);
 	assert.equal((await b.request("/p/koppelen")).location, "/p/aanmelden");
+	// breinhap#156: deleting the account leaves no address, code, session or name in the log; twice is fine
+	await w.accounts.students.deleteAccount(rows[0].id);
+	await w.accounts.students.deleteAccount(rows[0].id);
+	for (const [table, column, value] of [["users", "id", rows[0].id], ["sessions", "user_id", rows[0].id], ["audit", "user_id", rows[0].id], ["codes", "email", email]])
+		assert.equal((await pool.query(`SELECT count(*)::int AS n FROM app_auth_${table} WHERE ${column} = $1`, [value])).rows[0].n, 0, table);
+	assert.equal(await w.people.isActive(rows[0].id), false);
 });
 
 // ── the account move ────────────────────────────────────────────────────────────────────────────

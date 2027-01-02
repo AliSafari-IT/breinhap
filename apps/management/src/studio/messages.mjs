@@ -205,6 +205,16 @@ const TEXTS = {
 	"tot en met {0}": ["jusqu’au {0} inclus","up to and including {0}","bis einschließlich {0}"],
 	"Aanpassen gevraagd": ["Modifications demandées","Changes requested","Änderungen angefordert"],
 	"Gepubliceerd": ["Publié","Published","Veröffentlicht"],
+	"Zo begint de leerling": ["Voici comment l’élève commence", "How the learner starts", "So fangen Lernende an"],
+	"Ga naar breinhap.com en kies Leerling aanmelden.": ["Va sur breinhap.com et choisis Connexion élève.", "Go to breinhap.com and choose Student sign-in.", "Geh auf breinhap.com und wähle Schüleranmeldung."],
+	"Vul je e-mailadres in. Typ daarna de code van 6 cijfers uit je mailbox.": ["Indique ton adresse e-mail. Saisis ensuite le code à 6 chiffres reçu par e-mail.", "Enter your e-mail address. Then type the 6-digit code from your mailbox.", "Gib deine E-Mail-Adresse ein. Tippe dann den Code mit 6 Ziffern aus deinem Postfach ein."],
+	"Typ deze koppelcode: {0}. Dat doe je maar één keer.": ["Saisis ce code de liaison : {0}. Tu ne le fais qu’une seule fois.", "Type this link code: {0}. You only do this once.", "Tippe diesen Verbindungscode ein: {0}. Das machst du nur einmal."],
+	"Kies een opdracht bij Mijn opdrachten en druk op Starten.": ["Choisis un devoir dans Mes devoirs et appuie sur Commencer.", "Choose an assignment under My assignments and press Start.", "Wähle bei Meine Aufgaben eine Aufgabe und drücke auf Starten."],
+	"Met een koppelcode koppelt {0} een eigen account op breinhap.com aan dit profiel. Daarvoor is een eigen e-mailadres nodig.": ["Avec un code de liaison, {0} lie son propre compte sur breinhap.com à ce profil. Il faut pour cela une adresse e-mail personnelle.", "With a link code, {0} links their own account on breinhap.com to this profile. This needs an e-mail address of their own.", "Mit einem Verknüpfungscode verbindet {0} ein eigenes Konto auf breinhap.com mit diesem Profil. Dafür ist eine eigene E-Mail-Adresse nötig."],
+	"Dat kan vanaf 13 jaar. Voor jongere leerlingen kan het nog niet. Breinhap bewaart je antwoord niet.": ["C’est possible à partir de 13 ans. Pour les élèves plus jeunes, ce n’est pas encore possible. Breinhap ne conserve pas votre réponse.", "This is possible from age 13. It is not possible yet for younger learners. Breinhap does not keep your answer.", "Das geht ab 13 Jahren. Für jüngere Lernende geht es noch nicht. Breinhap speichert Ihre Antwort nicht."],
+	"Je ziet later of een missie begonnen of klaar is, niet de antwoorden.": ["Vous verrez ensuite si une mission est commencée ou terminée, pas les réponses.", "Later you see whether a mission is started or done, not the answers.", "Sie sehen später, ob eine Mission begonnen oder fertig ist, nicht die Antworten."],
+	"Vink eerst aan dat de leerling 13 jaar of ouder is.": ["Cochez d’abord que l’élève a 13 ans ou plus.", "First tick that the learner is 13 or older.", "Kreuzen Sie zuerst an, dass die lernende Person 13 Jahre oder älter ist."],
+	"{0} is 13 jaar of ouder": ["{0} a 13 ans ou plus", "{0} is 13 or older", "{0} ist 13 Jahre oder älter"],
 };
 
 export const STUDIO_MESSAGES = Object.fromEntries(

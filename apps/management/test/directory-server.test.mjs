@@ -150,13 +150,25 @@ test("a link code is made on the pages, shown once, and the administrator can en
 	const view = await s.directory.overview({ sub: "admin", role: "breinhap.admin" });
 	const ann = view.learners.find((l) => l.displayName === "Ann").id;
 
-	// the code page shows the code exactly once, grouped, with the line for the student
-	const made = await post(boss, "/beheer/leerlingen/koppelcode", { learner: ann });
+	// breinhap#156: first whether the learner is 13 or older; without the tick there is no code
+	const codes = async () => (await pool.query("SELECT count(*)::int AS n FROM learner_link_codes WHERE workspace_id = $1", [s.directory.workspace])).rows[0].n;
+	const asked = await post(boss, "/beheer/leerlingen/koppelcode", { learner: ann });
+	assert.equal(asked.status, 200);
+	assert.match(asked.body, /name="leeftijd" value="1" required> Ann is 13 jaar of ouder/);
+	assert.doesNotMatch(asked.body, /role="alert"/);
+	const unticked = await post(boss, "/beheer/leerlingen/koppelcode", { learner: ann, gevraagd: "1" });
+	assert.equal(unticked.status, 422);
+	assert.match(unticked.body, /role="alert">Vink eerst aan/);
+	assert.equal(await codes(), 0);
+
+	// the code page shows the code exactly once, grouped, with the steps for the student
+	const made = await post(boss, "/beheer/leerlingen/koppelcode", { learner: ann, leeftijd: "1" });
 	assert.equal(made.status, 200);
 	const shown = /value="([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{2})"/.exec(made.body)?.[1];
 	assert.ok(shown, "the grouped code is on the page");
 	assert.match(made.body, /noteer haar nu/);
-	assert.match(made.body, /Ga naar breinhap\.com/);
+	assert.match(made.body, /Ga naar breinhap\.com en kies Leerling aanmelden/);
+	assert.match(made.body, /kunnen zich nog niet aanmelden/, "honest while student sign-in is off");
 	const rows = await pool.query(
 		"SELECT code_hash FROM learner_link_codes WHERE workspace_id = $1",
 		[s.directory.workspace],
@@ -170,7 +182,7 @@ test("a link code is made on the pages, shown once, and the administrator can en
 	// the state shows on the page; a second code revokes the first; revoking ends the waiting one
 	const listed = await s.call("/beheer/leerlingen", { cookie: boss.cookie });
 	assert.match(listed.body, /Code wacht tot/);
-	const again = await post(boss, "/beheer/leerlingen/koppelcode", { learner: ann });
+	const again = await post(boss, "/beheer/leerlingen/koppelcode", { learner: ann, leeftijd: "1" });
 	assert.notEqual(/value="([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{2})"/.exec(again.body)?.[1], shown);
 	assert.equal((await post(boss, "/beheer/leerlingen/koppelcode/intrekken", { learner: ann })).status, 303);
 	const cleared = await s.call("/beheer/leerlingen", { cookie: boss.cookie });
@@ -186,7 +198,7 @@ test("a link code is made on the pages, shown once, and the administrator can en
 	const mine = await s.call("/leerlingen", { cookie: parent.cookie });
 	assert.match(mine.body, /Koppelcode maken/);
 	assert.doesNotMatch(mine.body, /Bo\b/);
-	const fromParent = await post(parent, "/leerlingen/koppelcode", { learner: ann });
+	const fromParent = await post(parent, "/leerlingen/koppelcode", { learner: ann, leeftijd: "1" });
 	assert.equal(fromParent.status, 200);
 	assert.match(fromParent.body, /Koppelcode voor/);
 	const notMine = await post(parent, "/leerlingen/koppelcode", { learner: view.learners.find((l) => l.displayName === "Bo").id });

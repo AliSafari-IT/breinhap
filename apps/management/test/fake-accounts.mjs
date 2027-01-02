@@ -19,6 +19,7 @@ export function fakeAccounts({ now = Date.now, accounts = new Map() } = {}) {
 	const codes = new Map();
 	const revoked = new Set();
 	const sent = [];
+	let next = accounts.size;
 	const open = (sub, email, at = now()) => {
 		const id = token();
 		sessions.set(id, { sub, email, at, seen: now() });
@@ -45,7 +46,7 @@ export function fakeAccounts({ now = Date.now, accounts = new Map() } = {}) {
 			if (!c) return { ok: false, error: "expired" };
 			if (c.code !== code) return { ok: false, error: "wrong_code" };
 			codes.delete(challenge);
-			if (!accounts.has(c.email)) accounts.set(c.email, `sub-${accounts.size}`);
+			if (!accounts.has(c.email)) accounts.set(c.email, `sub-${next++}`);
 			const sub = accounts.get(c.email);
 			return revoked.has(sub) ? { ok: false, error: "revoked" } : { ok: true, sub, email: c.email };
 		},
@@ -76,6 +77,11 @@ export function fakeAccounts({ now = Date.now, accounts = new Map() } = {}) {
 		students: {
 			startEmail: (input) => fake.send({ ...input, intent: "register" }),
 			verifyEmail: (input) => fake.check(input),
+			async deleteAccount(sub) {
+				if (fake.unavailable) throw new Error("database unavailable");
+				for (const [email, id] of accounts) if (id === sub) accounts.delete(email);
+				revoked.add(sub);
+			},
 		},
 		handle: async () => ({ status: 404, body: "{}", type: "application/json; charset=utf-8", headers: {} }),
 	};
