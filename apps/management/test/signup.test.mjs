@@ -383,6 +383,23 @@ test("rejection is visible, admin can notify, and the requester can apply again"
 	assert.equal(await store.rejectedRequest(request.subject), null);
 });
 
+test("the request page ends with a sign-out button next to withdraw, in every language", async () => {
+	const ctx = await setup();
+	const { call, csrf } = ctx;
+	await signIn(ctx, "kim@example.test");
+	const token = csrf((await call("/registreren")).body);
+	await call("/registreren", { method: "POST", body: new URLSearchParams({ csrf: token, firstName: "Kim", lastName: "Peeters", role: "breinhap.parent", consent: "1" }).toString() });
+	for (const [lang, label] of Object.entries({ nl: "Afmelden", fr: "Se déconnecter", en: "Sign out", de: "Abmelden" })) {
+		const actions = (await call(`/registreren?lang=${lang}`)).body.split('<div class="auth-actions">')[1].split("</div>")[0];
+		assert.match(actions, /action="\/registreren\/intrekken"/);
+		assert.match(actions, new RegExp(`action="/afmelden">.*<button class="secondary">${label}</button>`));
+		assert.equal((await call("/afmelden", { method: "POST", body: "csrf=forged" })).status, 403);
+	}
+	const body = (await call("/registreren")).body.split('action="/afmelden">').at(-1);
+	assert.equal((await call("/afmelden", { method: "POST", body: `csrf=${csrf(body)}` })).headers.Location, "/login?logged-out=1");
+	assert.deepEqual(JSON.parse((await call("/auth/session")).body), { active: false, access: false });
+});
+
 test("withdrawal requires caller CSRF/origin and rejects another subject's target", async () => {
 	const ctx = await setup();
 	const { call, csrf, store } = ctx;

@@ -5,7 +5,7 @@ import { SUBJECTS } from "./library.mjs";
 /**
  * Pages of the practice-pack editor (breinhap#80). Server-rendered forms that work without
  * JavaScript. Every typed value is escaped; typed values survive validation and stale-save errors.
- * The adult workspace copy is Dutch like the library; the learner language is a pack declaration.
+ * The adult workspace copy follows the chosen language; the learner language is a pack declaration.
  */
 
 const LANGUAGES = [
@@ -45,7 +45,7 @@ export function packsListPage(rows, { q = "", subject = "", grade = "", notice =
 }
 
 const fieldError = (errors, name) =>
-	errors[name] ? ui`<p class="error" id="fout-${name}" role="alert">${esc(errors[name])}</p>` : "";
+	errors[name] ? ui`<p class="error" id="fout-${name}" role="alert">${esc(tr(errors[name]))}</p>` : "";
 const invalid = (errors, name) => (errors[name] ? ` aria-invalid="true" aria-describedby="fout-${name}"` : "");
 
 function missionOptions(sources, selected) {
@@ -53,7 +53,7 @@ function missionOptions(sources, selected) {
 		.filter((s) => s.revision && s.valid)
 		.map(
 			(s) =>
-				ui`<optgroup label="${esc(s.title)} (revisie ${s.revision})">${s.missions
+				ui`<optgroup label="${esc(tr("{0} (revisie {1})", s.title, s.revision))}">${s.missions
 					.map((m) => {
 						const value = `${s.id}|${m.id}`;
 						return ui`<option value="${esc(value)}"${selected === value ? " selected" : ""}>${esc(m.title)}</option>`;
@@ -192,7 +192,7 @@ export function packResultsPage({ id, links, filter, results, csrf, notice = "" 
 	const remove = results.attempts.length
 		? ui`<form method="post" action="/bibliotheek/packs/${esc(id)}/resultaten/verwijderen"><input type="hidden" name="csrf" value="${esc(csrf)}"><label><input type="checkbox" name="bevestig" value="1" required> Ik wil alle antwoorden en pogingen van dit pakket verwijderen. Dit kan niet ongedaan worden gemaakt.</label><p><button>Alles verwijderen</button></p></form>`
 		: "";
-	return ui`${notice}<p><a href="/bibliotheek/packs/${esc(id)}">Terug naar het oefenpakket</a></p><p>${results.started} poging${results.started === 1 ? "" : "en"} gestart, ${results.completed} ingeleverd. De pogingen zijn anoniem: er is geen naam of e-mailadres bij. Antwoorden worden automatisch verwijderd 30 dagen nadat de poging begon. Verwijderen geeft de poging van een link niet terug: een link blijft één poging tellen.</p>${filterForm}${rows}${remove}`;
+	return ui`${notice}<p><a href="/bibliotheek/packs/${esc(id)}">Terug naar het oefenpakket</a></p><p>${tr(results.started === 1 ? "{0} poging gestart, {1} ingeleverd." : "{0} pogingen gestart, {1} ingeleverd.", results.started, results.completed)} ${ui`De pogingen zijn anoniem: er is geen naam of e-mailadres bij. Antwoorden worden automatisch verwijderd 30 dagen nadat de poging begon. Verwijderen geeft de poging van een link niet terug: een link blijft één poging tellen.`}</p>${filterForm}${rows}${remove}`;
 }
 
 export function packAttemptPage({ id, attempt, csrf }) {

@@ -337,7 +337,7 @@ function missionFields(m, values, errors, isNew) {
 ${input(at("title"), tr("Titel van de missie"), values, errors, { max: 200 })}
 ${input(at("id"), tr("Missiecode"), values, errors, { max: 80, hint: tr("Kleine letters, cijfers en streepjes. Leeg: wordt gemaakt uit de code van het leerobject.") })}
 ${input(at("minutes"), tr("Minuten (2 tot 6)"), values, errors, { type: "number" })}
-<h3>Opwarmen</h3>${input(at("warmup.text"), tr("Opwarmer"), values, errors, { area: true })}${input(at("warmup.example"), "Voorbeeld (optioneel)", values, errors, { area: true })}
+<h3>Opwarmen</h3>${input(at("warmup.text"), tr("Opwarmer"), values, errors, { area: true })}${input(at("warmup.example"), tr("Voorbeeld (optioneel)"), values, errors, { area: true })}
 <h3>Leren: 1 tot 4 uitlegkaarten</h3>${listError("learn")}${Array.from({ length: SLOTS.learn }, (_, c) => `${input(at(`learn.${c}.text`), tr`Kaart ${c + 1}`, values, errors, { area: true })}${input(at(`learn.${c}.example`), tr`Voorbeeld bij kaart ${c + 1} (optioneel)`, values, errors, { area: true })}`).join("")}
 <h3>Doen: 1 tot 4 oefenvragen</h3>${listError("practice")}${Array.from({ length: SLOTS.practice }, (_, q) => questionFields(at(`practice.${q}`), tr`Oefenvraag ${q + 1}`, values, errors)).join("")}
 <h3>Check: 1 tot 3 vragen</h3>${listError("check")}${Array.from({ length: SLOTS.check }, (_, q) => questionFields(at(`check.${q}`), tr`Checkvraag ${q + 1}`, values, errors)).join("")}
