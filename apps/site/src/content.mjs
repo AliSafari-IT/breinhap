@@ -30,7 +30,7 @@ const nl = {
     lead: "Ontdek de Android-app, de webversie en de beheeromgeving. Elke omgeving heeft een eigen doel.",
     web: { title: "Breinhap Web", status: "Website beschikbaar · missies volgen later", text: "Open Breinhap in je browser op een computer, tablet of telefoon. De website staat klaar; studiemissies en aanmelden voor leerlingen zijn nog in ontwikkeling.", cta: "Open Breinhap Web" },
     android: { title: "Breinhap voor Android", status: "In test · binnenkort op Google Play", text: "De studie-app met korte, voorspelbare missies. We testen eerst met een kleine groep leerlingen.", cta: "Bekijk de Android-app" },
-    management: { title: "Breinhap management", status: "Beschikbaar voor uitgenodigde volwassenen", text: "Een aparte omgeving voor volwassenen die toegang hebben gekregen. Meld je aan met je bestaande ASafariM-account.", cta: "Open Breinhap management" },
+    management: { title: "Breinhap management", status: "Beschikbaar voor uitgenodigde volwassenen", text: "Een aparte omgeving voor volwassenen die toegang hebben gekregen. Meld je aan met je e-mailadres.", cta: "Open Breinhap management" },
   },
   flow: {
     title: "Hoe het werkt",
@@ -79,15 +79,14 @@ const nl = {
     },
   },
   students: {
-    kicker: "In ontwikkeling",
-    title: "Binnenkort: je opdrachten op het web",
-    lead: "Zo gaat Breinhap Web voor leerlingen werken. Je leerkracht, begeleider of ouder zet een opdracht klaar; jij meldt je aan en ziet meteen wat je te doen hebt. Dit zijn schetsen: de schermen zijn nog niet beschikbaar.",
+    kicker: "Voor leerlingen vanaf 13 jaar",
+    title: "Je opdrachten op het web",
+    lead: "Je leerkracht, begeleider of ouder zet een opdracht klaar. Jij kiest “Leerling aanmelden” op breinhap.com en ziet meteen wat je te doen hebt. Dit zijn schetsen van de schermen.",
     screens: [
-      { title: "Aanmelden als leerling", text: "Met je e-mailadres en een code die we je mailen. Geen wachtwoord om te onthouden.", ui: { heading: "Leerling aanmelden", label: "Je e-mailadres", value: "lina@voorbeeld.be", button: "Stuur mij een code" } },
-      { title: "Eén keer je koppelcode", text: "Je krijgt een code van je leerkracht, begeleider of ouder. Daarmee weet Breinhap welke opdrachten van jou zijn.", ui: { heading: "Typ je koppelcode", label: "Koppelcode", value: "K7M2-P9QX-4T", button: "Koppelen" } },
+      { title: "Aanmelden als leerling", text: "Typ de code die je van je leerkracht, begeleider of ouder kreeg. Meer heb je niet nodig: geen account, geen e-mailadres, geen wachtwoord.", ui: { heading: "Leerling aanmelden", label: "Je code", value: "K7M2-P9QX-4T", button: "Aanmelden" } },
       { title: "Mijn opdrachten", text: "Alles wat voor jou klaarstaat, met tot wanneer. Wat klaar is, staat onderaan.", ui: { heading: "Mijn opdrachten", who: "Lina · 3de jaar", items: [["Nieuw", "Prikkel en reactie bij planten", "Biologie · 2 missies · 7 min", "Tot en met vrijdag"], ["Bezig", "Samengestelde intrest", "Wiskunde · 1 missie · 5 min", ""], ["Klaar", "Vraag en aanbod", "Economie · klaar op 12 november", ""]] } },
       { title: "Een opdracht doen", text: "Korte missies in vier vaste stappen: opwarmen, leren, doen, check. Met voorlezen, zonder timer. Pauzeren kan altijd.", ui: { heading: "Prikkel en reactie bij planten", who: "Biologie · van je leerkracht", missions: [["Een plant buigt naar het licht", "4 min · 3 vragen", "Start"], ["Tropie of nastie?", "3 min · 2 vragen", "Klaar"]] } },
-      { title: "Wat een volwassene ziet", text: "Wie de opdracht gaf, ziet alleen of ze klaar is. Geen antwoorden, geen punten.", ui: { heading: "Samengestelde intrest", who: "Klas 3B", rows: [["Lina", "Klaar · 14 november"], ["Noor", "Bezig"], ["Sam", "Niet begonnen"]] } },
+      { title: "Wat een volwassene ziet", text: "Wie de opdracht gaf, ziet alleen of ze begonnen of klaar is. Geen antwoorden, geen punten.", ui: { heading: "Samengestelde intrest", who: "Klas 3B", rows: [["Lina", "Klaar · 14 november"], ["Noor", "Bezig"], ["Sam", "Niet begonnen"]] } },
     ],
     notes: [
       "Gratis. Breinhap is en blijft volledig gratis: er is geen enkele geldtransactie tussen gebruikers en Breinhap, voor geen enkel niveau en geen enkel jaar.",
@@ -129,9 +128,9 @@ const nl = {
     items: [
       "Geen advertenties. Geen tracking. We verkopen niets door.",
       "We vragen nooit naar een diagnose.",
-      "Geen account nodig. Deze versie werkt helemaal op je toestel en stuurt niets over jou door.",
+      "Geen account nodig voor de app. Ze werkt helemaal op je toestel en stuurt niets over jou door.",
       "Je school, jaar en richting kies je één keer. Ze blijven op je toestel en je wijzigt ze in Instellingen.",
-      "Komt er later inloggen of AI, dan blijven je gegevens in de Europese Unie en ziet AI nooit je naam, school of rooster.",
+      "Komt er later inloggen in de app of AI, dan blijven je gegevens in de Europese Unie en ziet AI nooit je naam, school of rooster.",
       "Je instellingen wis je met één tik in de instellingen van je toestel.",
     ],
     privacyLink: "Lees het privacybeleid",
@@ -144,7 +143,7 @@ const nl = {
   faq: {
     title: "Vragen",
     items: [
-      { q: "Wanneer is Breinhap beschikbaar?", a: "De webversie staat op breinhap.com; webmissies volgen later. De Android-app testen we met een kleine groep leerlingen en komt daarna op Google Play. Breinhap management is beschikbaar voor uitgenodigde volwassenen." },
+      { q: "Wanneer is Breinhap beschikbaar?", a: "De webversie staat op breinhap.com. Leerlingen van 13 jaar of ouder kunnen er opdrachten doen die een volwassene klaarzet. De Android-app testen we met een kleine groep leerlingen en komt daarna op Google Play. Breinhap management is beschikbaar voor uitgenodigde volwassenen." },
       { q: "Is het alleen voor leerlingen met ADHD of AuDHD?", a: "Nee. Het is ontworpen met hen in gedachten, maar het werkt voor iedereen die het moeilijk vindt om te beginnen of te blijven studeren." },
       { q: "Voor welk jaar is Breinhap?", a: "Je kiest zelf je jaar en richting, en ziet dan je eigen vakken. We testen eerst met een paar scholen, jaren en richtingen en breiden daarna uit. Staat jouw school er nog niet bij? Dan kan je toch verder." },
       { q: "Volgt het mijn leerplan?", a: "Dat is het doel. Elke missie hoort bij een leerdoel van jouw jaar en richting. Leerplannen verschillen per net en richting; we beginnen met wiskunde en biologie. Vakken zonder missies staan in de app bij “Binnenkort”." },
@@ -190,7 +189,7 @@ const en = {
     lead: "Explore the Android app, the web version and management. Each has its own purpose.",
     web: { title: "Breinhap Web", status: "Website available · missions coming later", text: "Open Breinhap in your browser on a computer, tablet or phone. The website is ready; study missions and student sign-in are still in development.", cta: "Open Breinhap Web" },
     android: { title: "Breinhap for Android", status: "In testing · coming to Google Play", text: "The study app with short, predictable missions. We are testing with a small group of students first.", cta: "Explore the Android app" },
-    management: { title: "Breinhap management", status: "Available to invited adults", text: "A separate workspace for adults who have been granted access. Sign in with your existing ASafariM account.", cta: "Open Breinhap management" },
+    management: { title: "Breinhap management", status: "Available to invited adults", text: "A separate workspace for adults who have been granted access. Sign in with your email address.", cta: "Open Breinhap management" },
   },
   flow: {
     title: "How it works",
@@ -239,15 +238,14 @@ const en = {
     },
   },
   students: {
-    kicker: "In development",
-    title: "Coming soon: your assignments on the web",
-    lead: "This is how Breinhap Web will work for students. Your teacher, tutor or parent sets an assignment; you sign in and see at once what to do. These are sketches: the screens are not available yet.",
+    kicker: "For students from age 13",
+    title: "Your assignments on the web",
+    lead: "Your teacher, tutor or parent sets an assignment. You choose “Student sign-in” on breinhap.com and see at once what to do. These are sketches of the screens.",
     screens: [
-      { title: "Sign in as a student", text: "With your e-mail address and a code we e-mail you. No password to remember.", ui: { heading: "Student sign-in", label: "Your e-mail address", value: "lina@example.be", button: "Send me a code" } },
-      { title: "Your link code, once", text: "You get a code from your teacher, tutor or parent. It tells Breinhap which assignments are yours.", ui: { heading: "Type your link code", label: "Link code", value: "K7M2-P9QX-4T", button: "Link" } },
+      { title: "Sign in as a student", text: "Type the code you got from your teacher, tutor or parent. That is all you need: no account, no e-mail address, no password.", ui: { heading: "Student sign-in", label: "Your code", value: "K7M2-P9QX-4T", button: "Sign in" } },
       { title: "My assignments", text: "Everything that is ready for you, and until when. What is done moves to the bottom.", ui: { heading: "My assignments", who: "Lina · 3rd year", items: [["New", "Stimulus and response in plants", "Biology · 2 missions · 7 min", "Until Friday"], ["In progress", "Compound interest", "Mathematics · 1 mission · 5 min", ""], ["Done", "Supply and demand", "Economics · done on 12 November", ""]] } },
       { title: "Doing an assignment", text: "Short missions in four fixed steps: warm up, learn, practise, check. With read aloud, without a timer. You can always pause.", ui: { heading: "Stimulus and response in plants", who: "Biology · from your teacher", missions: [["A plant bends towards the light", "4 min · 3 questions", "Start"], ["Tropism or nastic movement?", "3 min · 2 questions", "Done"]] } },
-      { title: "What an adult sees", text: "Whoever set the assignment only sees whether it is done. No answers, no marks.", ui: { heading: "Compound interest", who: "Class 3B", rows: [["Lina", "Done · 14 November"], ["Noor", "In progress"], ["Sam", "Not started"]] } },
+      { title: "What an adult sees", text: "Whoever set the assignment only sees whether it was started or done. No answers, no marks.", ui: { heading: "Compound interest", who: "Class 3B", rows: [["Lina", "Done · 14 November"], ["Noor", "In progress"], ["Sam", "Not started"]] } },
     ],
     notes: [
       "Free. Breinhap is and stays completely free: no money changes hands between users and Breinhap, at any level or in any grade.",
@@ -289,9 +287,9 @@ const en = {
     items: [
       "No ads. No tracking. We never sell data.",
       "We never ask for a diagnosis.",
-      "No account needed. This version works entirely on your device and sends nothing about you anywhere.",
+      "No account needed for the app. It works entirely on your device and sends nothing about you anywhere.",
       "You pick your school, year and study programme once. They stay on your device and you can change them in Settings.",
-      "If sign-in or AI comes later, your data stays in the European Union and AI never sees your name, school or timetable.",
+      "If sign-in in the app or AI comes later, your data stays in the European Union and AI never sees your name, school or timetable.",
       "Clear your settings with one tap in your device settings.",
     ],
     privacyLink: "Read the privacy policy",
@@ -304,7 +302,7 @@ const en = {
   faq: {
     title: "Questions",
     items: [
-      { q: "When is Breinhap available?", a: "The web version is at breinhap.com; web missions are coming later. We are testing the Android app with a small group of students before its Google Play release. Breinhap management is available to invited adults." },
+      { q: "When is Breinhap available?", a: "The web version is at breinhap.com. Students aged 13 or older can do assignments there that an adult sets. We are testing the Android app with a small group of students before its Google Play release. Breinhap management is available to invited adults." },
       { q: "Is it only for students with ADHD or AuDHD?", a: "No. It is designed with them in mind, but it works for anyone who finds it hard to start or keep studying." },
       { q: "Which year is Breinhap for?", a: "You pick your own year and study programme, then see your own subjects. We are testing with a few schools, years and programmes first and will add more after that. Is your school not listed yet? You can still continue." },
       { q: "Does it follow my curriculum?", a: "That is the goal. Every mission belongs to a learning goal of your year and programme. Curricula differ by school network and programme; we start with maths and biology. Subjects without missions yet are listed in the app under “Coming soon”." },
