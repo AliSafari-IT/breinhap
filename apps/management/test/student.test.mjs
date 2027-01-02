@@ -523,6 +523,8 @@ test("a stopped or replaced code ends every session made with it at the next req
 
 test("guessing is limited per address, on the real counter, and a refused try does not stop the code", async () => {
 	const w = await world();
+	// the counter works in fixed windows of 15 minutes: start at the beginning of one, so moving the clock stays inside it
+	w.clock.time = Math.ceil(w.clock.time / 900_000) * 900_000;
 	const code = await w.code(await w.learner());
 	const b = browser(w);
 	const token = b.csrf((await b.get("/p/aanmelden")).body);
