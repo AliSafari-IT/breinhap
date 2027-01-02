@@ -1,8 +1,7 @@
-// breinhap#135 against a real Redis and a real Postgres, over the real HTTP server: a student signs in
-// on breinhap.com/p with an e-mail code from Breinhap's own accounts (faked here like in the
-// adults' suite), types the link code once and lands on /p/mijn. The student session is its own
-// cookie and its own store entries: it opens nothing on management, and a management session opens
-// nothing here. The second part drives a real Chromium without JavaScript at 320, 390 and 1280 px.
+// The student's pages against a real Redis and a real Postgres, over the real HTTP server (breinhap#135,
+// breinhap#156): a student types only the code from an adult on breinhap.com/p and lands on /p/mijn. The student
+// session is its own cookie and its own store entries: it opens nothing on management, and a management session
+// opens nothing here. The second part drives a real Chromium without JavaScript at 320, 390 and 1280 px.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -20,7 +19,7 @@ import { AssignmentStore } from "../src/assignments.mjs";
 import { ContentStore } from "../src/content.mjs";
 import { Directory } from "../src/directory.mjs";
 import { createIdentity, ORIGIN } from "../src/identity.mjs";
-import { LearnerAccounts } from "../src/learner-accounts.mjs";
+import { displayCode, LearnerCodes } from "../src/learner-codes.mjs";
 import { createManagementServer } from "../src/server.mjs";
 import { PublishingStore } from "../src/publishing.mjs";
 import { ProgressStore } from "../src/progress.mjs";
@@ -62,12 +61,6 @@ after(async () => {
 	await admin?.end();
 });
 
-/** Breinhap's accounts, faked in memory, with the pilot's adults already known. */
-function fakePeople(now) {
-	const accounts = new Map([["admin@example.test", "admin"], ["juf@example.test", "teacher"]]);
-	return Object.assign(fakeAccounts({ now, accounts }), { subOf: (email) => accounts.get(email) });
-}
-
 /** One workspace: identity on Redis, the directory on Postgres, the server on a local port. */
 async function world({ wrapProgress = (store) => store } = {}) {
 	const clock = { time: Date.now() };
@@ -75,26 +68,22 @@ async function world({ wrapProgress = (store) => store } = {}) {
 	const store = await makeStore(now);
 	await member(store, "admin", "breinhap.admin");
 	await member(store, "teacher", "breinhap.teacher");
-	const people = fakePeople(now);
+	const people = fakeAccounts({ now });
 
 	const identity = createIdentity({ store, accounts: people, studentSignIn: true, now, version: "9.9.9" });
 	const directory = await new Directory({ pool, workspace: store.workspace }).ready();
-	const learnerAccounts = new LearnerAccounts({
-		directory,
-		membership: (sub) => store.membership(sub),
-		budget: (kind, limit, seconds, requester) => store.budget(kind, limit, seconds, requester),
-	});
+	const learnerCodes = new LearnerCodes({ directory, tag: store.tag.bind(store), clock: now });
 	// breinhap#136: the same assignment boundary the server builds, to prepare homework in tests
 	const assignments = new AssignmentStore({ directory, membership: (sub) => store.membership(sub) });
 	const content = new ContentStore({ directory });
 	const publishing = new PublishingStore({ content });
 	// breinhap#36: the saved progress, wrappable so a test can make a write fail
 	const progress = wrapProgress(new ProgressStore({ directory }));
-	const server = createManagementServer({ identity, directory, learnerAccounts, progress });
+	const server = createManagementServer({ identity, directory, learnerCodes, progress });
 	servers.push(server);
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const learner = async (displayName = "Lina") => directory.createLearner(adminPrincipal, { displayName, schoolYear: 3 });
-	const linkCode = async (learnerId) => (await learnerAccounts.createCode(adminPrincipal, learnerId)).code;
+	const code = async (learnerId) => (await learnerCodes.create(adminPrincipal, learnerId)).code;
 	let n = 0;
 	const adult = (role = "teacher") => ({ sub: `test:${role}-${++n}`, role: `breinhap.${role}` });
 	const sources = [{ kind: "own", title: "Eigen werk" }];
@@ -147,7 +136,7 @@ async function world({ wrapProgress = (store) => store } = {}) {
 		const published = await publishing.publish(publisher, draft.id, 1);
 		return { ...published, objectId: draft.id, publisher };
 	};
-	return { clock, store, people, identity, directory, learnerAccounts, assignments, publishing, publication, progress, server, port: server.address().port, learner, linkCode };
+	return { clock, store, people, identity, directory, learnerCodes, assignments, publishing, publication, progress, server, port: server.address().port, learner, code };
 }
 
 /** A browser as the server sees it: a cookie jar, the public Host and Origin unless told otherwise. */
@@ -194,216 +183,105 @@ function browser(w, { lang } = {}) {
 	const csrf = (html) => /name="csrf" value="([^"]+)"/.exec(html)?.[1];
 	const get = (path, options) => request("GET", path, options);
 	const post = (path, form, options) => request("POST", path, { form, ...options });
-	/** E-mail address, then the e-mailed code: a signed-in student (or the page that refused). */
-	async function signIn(email, { shared = false } = {}) {
+	/** Types the code on the sign-in page: a session, or the page that refused. */
+	async function signIn(code, { shared = false } = {}) {
 		const start = await get("/p/aanmelden");
 		assert.equal(start.status, 200);
-		const sent = await post("/p/aanmelden", { csrf: csrf(start.body), email, ...(shared ? { gedeeld: "1" } : {}) });
-		assert.equal(sent.status, 303, sent.body);
-		assert.equal(sent.location, "/p/aanmelden/code");
-		const page = await get("/p/aanmelden/code");
-		return post("/p/aanmelden/code", { csrf: csrf(page.body), code: w.people.codeFor(email) });
+		return post("/p/aanmelden", { csrf: csrf(start.body), code, ...(shared ? { gedeeld: "1" } : {}) });
 	}
 	return { jar, raw, get, post, request, csrf, signIn, cookieHeader };
 }
 
 const sessionKey = (w, id) => w.store.keyFor("student-session", id);
 
-test("a new student signs in with only an e-mail address, types the link code and lands on /p/mijn; the next visit goes straight there", async () => {
+test("a student types only the code from an adult and lands on /p/mijn; the next visit goes straight there", async () => {
 	const w = await world();
-	const learnerId = await w.learner();
-	const code = await w.linkCode(learnerId);
+	const learnerId = await w.learner("Lina Maes");
+	const code = await w.code(learnerId);
 	const b = browser(w);
 
 	const start = await b.get("/p/aanmelden");
 	assert.equal(start.status, 200);
 	assert.match(start.body, /<h1>Leerling aanmelden<\/h1>/);
-	// owner decision 2026-11-15: one line, right before the e-mail field; nothing checks age
-	assert.match(start.body, /Voor leerlingen van 13 jaar of ouder\.<\/p><div class="field"><label for="email">Je e-mailadres<\/label>/);
-	assert.doesNotMatch(start.body, /name="(age|leeftijd|geboortedatum|birth)/i);
+	// one line about age, right before the one field; nothing else is asked
+	assert.match(start.body, /Voor leerlingen van 13 jaar of ouder\.<\/p><div class="field"><label for="code">Je code<\/label>/);
+	assert.doesNotMatch(start.body, /type="email"|name="(email|age|leeftijd|geboortedatum|birth|naam|name)"/i);
 	assert.match(start.body, /Ik zit op een gedeelde computer/);
+	assert.match(start.body, /Vraag een nieuwe aan je ouder, begeleider of leerkracht/);
 	assert.match(start.body, /href="https:\/\/management\.breinhap\.com\/login"/);
 	assert.doesNotMatch(start.body, /<script(?! src="\/p\/assets\/demo-banner\.js"><\/script>)|style=|<style/, "no script but the demo banner's, no inline style");
 	assert.match(start.headers["content-security-policy"], /script-src 'self'; style-src 'self'/);
 
-	const sent = await b.post("/p/aanmelden", { csrf: b.csrf(start.body), email: " Lina@School.Example " });
-	assert.equal(sent.status, 303);
-	assert.equal(sent.location, "/p/aanmelden/code");
-	// the same e-mail code the adults use, in the student's language
-	assert.equal(w.people.sent.at(-1).email, "lina@school.example");
-	assert.equal(w.people.sent.at(-1).locale, "nl");
-	const codePage = await b.get("/p/aanmelden/code");
-	assert.match(codePage.body, /l•••@school\.example/);
-	assert.doesNotMatch(codePage.body, /lina@school\.example/);
-	assert.match(codePage.body, /autocomplete="one-time-code"/);
-
-	const signedIn = await b.post("/p/aanmelden/code", { csrf: b.csrf(codePage.body), code: w.people.codeFor("lina@school.example") });
+	// typed the way the adult's page shows it: grouped, any case, a stray space
+	const signedIn = await b.post("/p/aanmelden", { csrf: b.csrf(start.body), code: ` ${displayCode(code).toLowerCase()} ` });
 	assert.equal(signedIn.status, 303);
-	assert.equal(signedIn.location, "/p/koppelen", "an account without a learner profile goes to the link step");
-	// the student cookie, and nothing of management's
+	assert.equal(signedIn.location, "/p/mijn");
 	assert.match(b.raw.get(STUDENT), /^__Secure-bh-student=[A-Za-z0-9_-]{43}; Path=\/p; Secure; HttpOnly; SameSite=Lax; Max-Age=7776000$/);
-	assert.ok(![...b.raw.keys()].some((name) => name.startsWith("__Host-") || name.includes("breinhap-session")), "no management cookie on this Host");
-	assert.deepEqual([...b.jar.keys()], [STUDENT], "the sign-in cookies are gone once the session exists");
-
-	const link = await b.get("/p/koppelen");
-	assert.equal(link.status, 200);
-	assert.match(link.body, /<h1>Typ je koppelcode<\/h1>/);
-	assert.match(link.body, /Vraag de code aan je leerkracht, begeleider of ouder/);
-	// typed the way the adult's page shows it: grouped, any case
-	const typed = `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`.toLowerCase();
-	const linked = await b.post("/p/koppelen", { csrf: b.csrf(link.body), code: typed });
-	assert.equal(linked.status, 303);
-	assert.equal(linked.location, "/p/mijn");
+	assert.ok(![...b.raw.keys()].some((name) => name.startsWith("__Host-")), "no management cookie on this Host");
+	assert.deepEqual([...b.jar.keys()], [STUDENT], "the form cookie is gone once the session exists");
 	const mine = await b.get("/p/mijn");
 	assert.equal(mine.status, 200);
 	assert.match(mine.body, /<h1>Mijn opdrachten<\/h1>/);
 	assert.match(mine.body, /<form method="post" action="\/p\/afmelden">/);
+	assert.equal((await b.get("/p/aanmelden")).location, "/p/mijn");
 
-	// the next visit: still signed in, so every way in goes straight to /p/mijn
-	for (const path of ["/p/aanmelden", "/p/aanmelden/code", "/p/koppelen"]) {
-		const again = await b.get(path);
-		assert.equal(again.status, 303, path);
-		assert.equal(again.location, "/p/mijn", path);
-	}
+	// the same code works again, on another device, while the first stays signed in
+	const phone = browser(w);
+	assert.equal((await phone.signIn(code)).location, "/p/mijn");
+	assert.equal((await phone.get("/p/mijn")).status, 200);
+	assert.equal((await b.get("/p/mijn")).status, 200);
 
-	// what the session stores: the account id, never the e-mail address
-	const sub = w.people.subOf("lina@school.example");
-	const { rows } = await pool.query("SELECT * FROM learner_accounts WHERE workspace_id = $1", [w.directory.workspace]);
+	// what is stored: a keyed tag of the code, and in the session the code's id and two letters
+	const { rows } = await pool.query("SELECT * FROM learner_codes WHERE workspace_id = $1", [w.directory.workspace]);
 	assert.equal(rows.length, 1);
-	assert.equal(rows[0].account_sub, sub);
 	assert.equal(rows[0].learner_id, learnerId);
-	for (const table of ["learner_accounts", "learner_link_codes", "audit_events"]) {
-		const dump = JSON.stringify((await pool.query(`SELECT * FROM ${table}`)).rows);
-		assert.ok(!/school\.example/i.test(dump), `${table} holds no e-mail address`);
-	}
+	assert.equal(w.people.sent.length, 0, "no e-mail is ever sent");
 	const session = await w.store.getStudentSession(b.jar.get(STUDENT), false);
 	assert.deepEqual(Object.keys(session).sort(), ["authTime", "csrf", "expires", "initials", "issuedAt", "kind", "shared", "sid", "sub"]);
-	assert.equal(session.sub, sub);
-	assert.ok(!JSON.stringify(session).includes("school.example"), "the session holds no e-mail address");
+	assert.deepEqual([session.sub, session.initials], [rows[0].id, "LM"]);
+	for (const dump of [JSON.stringify(session), JSON.stringify(rows), JSON.stringify((await pool.query("SELECT * FROM audit_events")).rows)])
+		assert.ok(!dump.includes(code) && !dump.includes(displayCode(code)) && !dump.includes("Lina"), "neither the code nor the name");
+
+	// the pages of the earlier design, with an e-mail address, are gone
+	for (const path of ["/p/aanmelden/code", "/p/koppelen", "/p/account-verwijderen", "/p/mijn/gegevens/ontkoppelen"]) assert.equal((await b.get(path)).status, 404, path);
+	// a query string is dropped, never echoed
+	assert.equal((await b.get(`/p/mijn?code=${code}`)).location, "/p/mijn");
 });
 
-test("no code, token or e-mail address is ever put in a URL", async () => {
+test("every code that does not work gets the same calm answer, and the student can try again", async () => {
 	const w = await world();
-	const code = await w.linkCode(await w.learner());
+	const replaced = await w.code(await w.learner("Ana"));
+	const ana = (await w.directory.learners(adminPrincipal)).find((l) => l.displayName === "Ana").id;
+	const working = await w.code(ana);
+	const bram = await w.learner("Bram");
+	const stopped = await w.code(bram);
+	await w.learnerCodes.stop(adminPrincipal, bram);
+	const cas = await w.learner("Cas");
+	const archived = await w.code(cas);
+	await w.directory.archiveLearner(adminPrincipal, cas);
+
 	const b = browser(w);
-	const locations = [];
-	const start = await b.get("/p/aanmelden");
-	locations.push((await b.post("/p/aanmelden", { csrf: b.csrf(start.body), email: "noor@school.example" })).location);
-	const page = await b.get("/p/aanmelden/code");
-	const emailCode = w.people.codeFor("noor@school.example");
-	locations.push((await b.post("/p/aanmelden/code", { csrf: b.csrf(page.body), code: emailCode })).location);
-	const link = await b.get("/p/koppelen");
-	locations.push((await b.post("/p/koppelen", { csrf: b.csrf(link.body), code })).location);
-	assert.deepEqual(locations, ["/p/aanmelden/code", "/p/koppelen", "/p/mijn"]);
-	// a query string on these pages is dropped, never echoed
-	const stripped = await b.get("/p/mijn?code=ABC&email=noor@school.example");
-	assert.equal(stripped.status, 303);
-	assert.equal(stripped.location, "/p/mijn");
-});
-
-test("a wrong e-mail code says so calmly and the student can try again", async () => {
-	const w = await world();
-	const b = browser(w);
-	const start = await b.get("/p/aanmelden");
-	await b.post("/p/aanmelden", { csrf: b.csrf(start.body), email: "sam@school.example" });
-	const page = await b.get("/p/aanmelden/code");
-	const token = b.csrf(page.body);
-	const wrong = await b.post("/p/aanmelden/code", { csrf: token, code: "000000" });
-	assert.equal(wrong.status, 400);
-	assert.match(wrong.body, /role="alert">Die code klopt nog niet\./);
-	assert.ok(!b.jar.has(STUDENT), "no session after a wrong code");
-	const malformed = await b.post("/p/aanmelden/code", { csrf: token, code: "12ab" });
-	assert.equal(malformed.status, 400);
-	assert.match(malformed.body, /Die code klopt nog niet\./);
-	// spaces between the digits are fine
-	const right = w.people.codeFor("sam@school.example");
-	const ok = await b.post("/p/aanmelden/code", { csrf: token, code: `${right.slice(0, 3)} ${right.slice(3)}` });
-	assert.equal(ok.status, 303);
-	assert.equal(ok.location, "/p/koppelen");
-	// the flow is single use: the same form again starts nothing
-	const replay = await b.request("POST", "/p/aanmelden/code", { form: { csrf: token, code: right }, cookie: "" });
-	assert.equal(replay.status, 303);
-	assert.equal(replay.location, "/p/aanmelden");
-	// an address that cannot be one
-	const fresh = browser(w);
-	const again = await fresh.get("/p/aanmelden");
-	const bad = await fresh.post("/p/aanmelden", { csrf: fresh.csrf(again.body), email: "geen adres" });
-	assert.equal(bad.status, 400);
-	assert.match(bad.body, /Dat e-mailadres klopt nog niet\./);
-	// without a sign-in in progress the code page sends the student back to the start
-	assert.equal((await browser(w).get("/p/aanmelden/code")).location, "/p/aanmelden");
-});
-
-test("an account without a learner profile sees only the link-code step; every failing code gets the same answer", async () => {
-	const w = await world();
-	const learnerId = await w.learner();
-	const b = browser(w);
-	assert.equal((await b.signIn("mila@school.example")).location, "/p/koppelen");
-	const mine = await b.get("/p/mijn");
-	assert.equal(mine.status, 303);
-	assert.equal(mine.location, "/p/koppelen");
-	const link = await b.get("/p/koppelen");
-	assert.match(link.body, /Vraag de code aan je leerkracht, begeleider of ouder/);
-	assert.doesNotMatch(link.body, /Mijn opdrachten|\/p\/mijn/);
-	const token = b.csrf(link.body);
-
-	const used = await w.linkCode(learnerId);
-	const other = browser(w);
-	await other.signIn("first@school.example");
-	assert.equal((await other.post("/p/koppelen", { csrf: other.csrf((await other.get("/p/koppelen")).body), code: used })).location, "/p/mijn");
-	const revokedLearner = await w.learner("Bram");
-	const revoked = await w.linkCode(revokedLearner);
-	await w.learnerAccounts.revokeCode(adminPrincipal, revokedLearner);
-
+	const token = b.csrf((await b.get("/p/aanmelden")).body);
 	const answers = [];
-	for (const code of ["ABCDEFGHJK", used, revoked, "", "te-kort", "x".repeat(24)]) {
-		const res = await b.post("/p/koppelen", { csrf: token, code });
+	for (const code of ["ABCDEFGHJK", replaced, stopped, archived, "", "te-kort", "x".repeat(24), "O0I1O0I1O0"]) {
+		const res = await b.post("/p/aanmelden", { csrf: token, code });
 		assert.equal(res.status, 400, code);
 		answers.push(res.body);
 	}
-	assert.equal(new Set(answers).size, 1, "wrong, used, revoked and malformed codes answer alike");
-	assert.match(answers[0], /role="alert">Deze koppelcode werkt niet\./);
-	assert.equal((await b.get("/p/mijn")).location, "/p/koppelen", "still not linked");
+	assert.equal(new Set(answers).size, 1, "wrong, replaced, stopped, archived and malformed codes answer alike");
+	assert.match(answers[0], /role="alert" id="fout">Deze code werkt niet\. Kijk hem nog eens na, of vraag een nieuwe\./);
+	assert.match(answers[0], /aria-describedby="fout leeftijd" aria-invalid="true"/);
+	assert.ok(!b.jar.has(STUDENT));
+	// the shared-computer choice survives a typing mistake
+	assert.match((await b.post("/p/aanmelden", { csrf: token, code: "ABCDEFGHJK", gedeeld: "1" })).body, /name="gedeeld" value="1" checked/);
+	assert.equal((await b.post("/p/aanmelden", { csrf: token, code: working })).location, "/p/mijn");
 });
 
-test("an adult account gets no student session and is pointed to management.breinhap.com", async () => {
+test("sign-out ends the session at once; the code keeps working", async () => {
 	const w = await world();
-	// a member of the workspace
-	const teacher = browser(w);
-	const refused = await teacher.signIn("juf@example.test");
-	assert.equal(refused.status, 403);
-	assert.match(refused.body, /<h1>Deze pagina is voor leerlingen<\/h1>/);
-	assert.ok(refused.body.includes("Je werkplek staat op management.breinhap.com."), "the page says where the workspace is");
-	assert.match(refused.body, /href="https:\/\/management\.breinhap\.com\/login"/);
-	assert.ok(!teacher.jar.has(STUDENT));
-	assert.equal((await teacher.get("/p/mijn")).location, "/p/aanmelden");
-	assert.equal((await teacher.get("/p/koppelen")).location, "/p/aanmelden");
-
-	// someone who asked for an adult role and waits for approval
-	const waiting = browser(w);
-	const first = await waiting.signIn("papa@example.test");
-	assert.equal(first.location, "/p/koppelen", "not an adult yet");
-	const sub = w.people.subOf("papa@example.test");
-	await w.store.requestRole(sub, "breinhap.parent", { firstName: "Jan", lastName: "Peeters" });
-	const asked = browser(w);
-	assert.equal((await asked.signIn("papa@example.test")).status, 403);
-	assert.ok(!asked.jar.has(STUDENT));
-
-	// the earlier session of that account ends when the membership becomes active
-	assert.equal((await waiting.get("/p/koppelen")).status, 200);
-	await member(w.store, sub, "breinhap.parent");
-	const ended = await waiting.get("/p/koppelen");
-	assert.equal(ended.status, 303);
-	assert.equal(ended.location, "/p/aanmelden");
-	assert.equal(await w.store.getStudentSession(waiting.raw.get(STUDENT).split(";")[0].split("=")[1], false), null);
-});
-
-test("sign-out ends the session at once", async () => {
-	const w = await world();
-	const code = await w.linkCode(await w.learner());
+	const code = await w.code(await w.learner());
 	const b = browser(w);
-	await b.signIn("eva@school.example");
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code });
+	await b.signIn(code);
 	const mine = await b.get("/p/mijn");
 	assert.equal(mine.status, 200);
 	const stolen = b.cookieHeader();
@@ -428,13 +306,11 @@ test("sign-out ends the session at once", async () => {
 	assert.equal(replay.location, "/p/aanmelden");
 	// signing out twice is calm
 	assert.equal((await b.post("/p/afmelden", {})).status, 303);
-	// the link itself stays: signing in again goes straight to /p/mijn
-	assert.equal((await b.signIn("eva@school.example")).location, "/p/mijn");
+	assert.equal((await b.signIn(code)).location, "/p/mijn");
 });
 
 test("/p/session tells the breinhap.com navbar whether a student is signed in: initials only, same-origin, without extending the session", async () => {
 	const w = await world();
-	const code = await w.linkCode(await w.learner());
 	const b = browser(w);
 	const state = async (options) => {
 		const res = await b.get("/p/session", options);
@@ -448,13 +324,9 @@ test("/p/session tells the breinhap.com navbar whether a student is signed in: i
 	// anonymous: a plain answer, no cookie set, no budget spent
 	assert.deepEqual(await state(), { active: false });
 
-	await b.signIn("lina.maes@school.example");
-	assert.deepEqual(await state(), { active: true, initials: "LM" }, "signed in, not yet linked");
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code });
+	await b.signIn(await w.code(await w.learner("Lina")));
 	const id = b.jar.get(STUDENT);
-	const body = (await b.get("/p/session")).body;
-	assert.equal(body, '{"active":true,"initials":"LM"}', "nothing else about the student leaves");
-	assert.doesNotMatch(JSON.stringify(await w.store.getStudentSession(id, false)), /lina|school\.example/, "the address is still not kept");
+	assert.equal((await b.get("/p/session")).body, '{"active":true,"initials":"L"}', "nothing else about the student leaves");
 
 	// the probe does not keep an idle session alive
 	const ttl = await w.store.client.pTTL(sessionKey(w, id));
@@ -480,8 +352,9 @@ test("/p/session tells the breinhap.com navbar whether a student is signed in: i
 
 test("the session lasts 14 days idle and 90 days at most; on a shared computer it ends with the browser", async () => {
 	const w = await world();
+	const code = await w.code(await w.learner("Tess"));
 	const b = browser(w);
-	await b.signIn("tess@school.example");
+	await b.signIn(code);
 	const id = b.jar.get(STUDENT);
 	const ttl = await w.store.client.pTTL(sessionKey(w, id));
 	assert.ok(ttl > STUDENT_IDLE_MS - 60_000 && ttl <= STUDENT_IDLE_MS, `idle entry of 14 days, got ${ttl}`);
@@ -491,116 +364,92 @@ test("the session lasts 14 days idle and 90 days at most; on a shared computer i
 
 	// activity renews the idle time, never past the absolute end
 	w.clock.time += 80 * DAY;
-	assert.equal((await b.get("/p/koppelen")).status, 200);
+	assert.equal((await b.get("/p/mijn")).status, 200);
 	const late = await w.store.client.pTTL(sessionKey(w, id));
 	assert.ok(late > 10 * DAY - 60_000 && late <= 10 * DAY, `capped at the 10 days left, got ${late}`);
 	w.clock.time += 10 * DAY + 1000;
-	const expired = await b.get("/p/koppelen");
+	const expired = await b.get("/p/mijn");
 	assert.equal(expired.status, 303);
 	assert.equal(expired.location, "/p/aanmelden");
 	assert.equal(await w.store.client.exists(sessionKey(w, id)), 0);
 	assert.ok(!b.jar.has(STUDENT), "the dead cookie is cleared");
 
-	// an idle entry that Redis let go is simply signed out
+	// an idle entry that Redis let go is simply signed out; the code still works after all that time
 	const idle = browser(w);
-	await idle.signIn("tess@school.example");
+	assert.equal((await idle.signIn(code)).location, "/p/mijn");
 	await w.store.client.del(sessionKey(w, idle.jar.get(STUDENT)));
 	assert.equal((await idle.get("/p/mijn")).location, "/p/aanmelden");
 
 	// 'Ik zit op een gedeelde computer': a cookie without Max-Age, a short entry
 	const shared = browser(w);
-	assert.equal((await shared.signIn("tess@school.example", { shared: true })).status, 303);
+	assert.equal((await shared.signIn(code, { shared: true })).status, 303);
 	assert.match(shared.raw.get(STUDENT), /^__Secure-bh-student=[A-Za-z0-9_-]{43}; Path=\/p; Secure; HttpOnly; SameSite=Lax$/);
 	const sharedId = shared.jar.get(STUDENT);
 	const sharedTtl = await w.store.client.pTTL(sessionKey(w, sharedId));
 	assert.ok(sharedTtl > STUDENT_SHARED_IDLE_MS - 60_000 && sharedTtl <= STUDENT_SHARED_IDLE_MS, `2 hours idle, got ${sharedTtl}`);
 	assert.equal((await w.store.getStudentSession(sharedId, false)).expires, w.clock.time + STUDENT_SHARED_ABSOLUTE_MS);
 	w.clock.time += STUDENT_SHARED_ABSOLUTE_MS + 1000;
-	assert.equal((await shared.get("/p/koppelen")).location, "/p/aanmelden");
-});
-
-test("an account that was switched off loses its student session", async () => {
-	const w = await world();
-	const b = browser(w);
-	await b.signIn("rik@school.example");
-	assert.equal((await b.get("/p/koppelen")).status, 200);
-	w.people.revoke(w.people.subOf("rik@school.example"));
-	assert.equal((await b.get("/p/koppelen")).location, "/p/aanmelden");
-	const again = await b.signIn("rik@school.example");
-	assert.equal(again.status, 403);
-	assert.match(again.body, /Dit account kan Breinhap niet gebruiken\./);
+	assert.equal((await shared.get("/p/mijn")).location, "/p/aanmelden");
 });
 
 test("every POST needs the exact Origin and its CSRF token; forms are bounded and duplicate-free", async () => {
 	const w = await world();
-	const code = await w.linkCode(await w.learner());
+	const code = await w.code(await w.learner());
 	const anon = browser(w);
-	const start = await anon.get("/p/aanmelden");
-	const formToken = anon.csrf(start.body);
-	// the e-mail step
+	const formToken = anon.csrf((await anon.get("/p/aanmelden")).body);
 	for (const origin of ["https://management.breinhap.com", "https://evil.example", "http://breinhap.com", "null", ""]) {
-		const res = await anon.post("/p/aanmelden", { csrf: formToken, email: "a@school.example" }, { origin });
+		const res = await anon.post("/p/aanmelden", { csrf: formToken, code }, { origin });
 		assert.equal(res.status, 403, `Origin ${origin || "(none)"}`);
 	}
-	const noToken = await anon.post("/p/aanmelden", { email: "a@school.example" });
+	const noToken = await anon.post("/p/aanmelden", { code });
 	assert.equal(noToken.status, 403);
 	assert.match(noToken.body, /Deze pagina stond te lang open\./);
 	// a token made for another browser's form cookie does not fit
 	const elsewhere = browser(w);
 	const foreign = elsewhere.csrf((await elsewhere.get("/p/aanmelden")).body);
 	assert.notEqual(foreign, formToken);
-	assert.equal((await anon.post("/p/aanmelden", { csrf: foreign, email: "a@school.example" })).status, 403);
+	assert.equal((await anon.post("/p/aanmelden", { csrf: foreign, code })).status, 403);
 	// and without the form cookie no token fits
-	assert.equal((await anon.request("POST", "/p/aanmelden", { form: { csrf: formToken, email: "a@school.example" }, cookie: "" })).status, 403);
-	assert.equal(w.people.sent.length, 0, "no refused request sent an e-mail");
-
-	// the code step
-	assert.equal((await anon.post("/p/aanmelden", { csrf: anon.csrf((await anon.get("/p/aanmelden")).body), email: "a@school.example" })).status, 303);
-	const codeToken = anon.csrf((await anon.get("/p/aanmelden/code")).body);
-	const emailCode = w.people.codeFor("a@school.example");
-	assert.equal((await anon.post("/p/aanmelden/code", { csrf: codeToken, code: emailCode }, { origin: "https://evil.example" })).status, 403);
-	assert.equal((await anon.post("/p/aanmelden/code", { csrf: formToken, code: emailCode })).status, 403);
-	assert.equal((await anon.post("/p/aanmelden/code", { code: emailCode })).status, 403);
+	assert.equal((await anon.request("POST", "/p/aanmelden", { form: { csrf: formToken, code }, cookie: "" })).status, 403);
+	// duplicate fields, a JSON body and an oversized body are refused outright
+	const refusedOutright = async (path, token) => {
+		assert.equal((await anon.request("POST", path, { body: `csrf=${token}&csrf=${token}&code=${code}` })).status, 400, path);
+		assert.equal((await anon.request("POST", path, { body: JSON.stringify({ csrf: token }), type: "application/json" })).status, 400, path);
+		assert.equal((await anon.request("POST", path, { body: `csrf=${token}&code=${"A".repeat(20_000)}` })).status, 400, path);
+	};
+	await refusedOutright("/p/aanmelden", formToken);
 	assert.ok(!anon.jar.has(STUDENT));
-	assert.equal((await anon.post("/p/aanmelden/code", { csrf: codeToken, code: emailCode })).status, 303);
 
-	// the link step and sign-out, signed in
-	const sessionToken = anon.csrf((await anon.get("/p/koppelen")).body);
-	assert.notEqual(sessionToken, codeToken);
-	for (const path of ["/p/koppelen", "/p/afmelden"]) {
-		assert.equal((await anon.post(path, { csrf: sessionToken, code }, { origin: "https://management.breinhap.com" })).status, 403, path);
-		assert.equal((await anon.post(path, { csrf: codeToken, code })).status, 403, path);
-		assert.equal((await anon.post(path, { code })).status, 403, path);
-		// duplicate fields, a JSON body and an oversized body are refused outright
-		assert.equal((await anon.request("POST", path, { body: `csrf=${sessionToken}&csrf=${sessionToken}&code=${code}` })).status, 400, path);
-		assert.equal((await anon.request("POST", path, { body: JSON.stringify({ csrf: sessionToken }), type: "application/json" })).status, 400, path);
-		assert.equal((await anon.request("POST", path, { body: `csrf=${sessionToken}&code=${"A".repeat(20_000)}` })).status, 400, path);
-	}
-	assert.equal((await anon.get("/p/koppelen")).status, 200, "still signed in, still unlinked");
-	assert.equal((await pool.query("SELECT count(*)::int AS n FROM learner_accounts WHERE workspace_id = $1", [w.directory.workspace])).rows[0].n, 0);
+	// (the request without cookies got a fresh form cookie, so the form is opened again)
+	assert.equal((await anon.signIn(code)).status, 303);
+	const sessionToken = anon.csrf((await anon.get("/p/mijn")).body);
+	assert.notEqual(sessionToken, formToken);
+	assert.equal((await anon.post("/p/afmelden", { csrf: sessionToken }, { origin: "https://management.breinhap.com" })).status, 403);
+	assert.equal((await anon.post("/p/afmelden", { csrf: formToken })).status, 403);
+	assert.equal((await anon.post("/p/afmelden", {})).status, 403);
+	await refusedOutright("/p/afmelden", sessionToken);
+	assert.equal((await anon.get("/p/mijn")).status, 200, "still signed in");
 	// other methods
-	for (const path of ["/p/aanmelden", "/p/koppelen", "/p/mijn", "/p/afmelden"])
-		assert.equal((await anon.request("DELETE", path)).status, 405, path);
+	for (const path of ["/p/aanmelden", "/p/mijn", "/p/afmelden"]) assert.equal((await anon.request("DELETE", path)).status, 405, path);
 	assert.equal((await anon.request("POST", "/p/mijn", { form: { csrf: sessionToken } })).status, 405);
 });
 
 test("the Host boundary: the student routes answer 404 on the management Host, and neither session counts for the other", async () => {
 	const w = await world();
-	const code = await w.linkCode(await w.learner());
+	const code = await w.code(await w.learner("Zoë"));
 	const b = browser(w);
-	await b.signIn("zoë@school.example");
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code });
+	await b.signIn(code);
 	const mine = await b.get("/p/mijn");
 	assert.equal(mine.status, 200);
 	const token = b.csrf(mine.body);
 	const id = b.jar.get(STUDENT);
 
 	// on management.breinhap.com these routes do not exist, with or without a student session
-	for (const path of ["/p/aanmelden", "/p/aanmelden/code", "/p/koppelen", "/p/mijn", "/p/afmelden"]) {
+	for (const path of ["/p/aanmelden", "/p/mijn", "/p/afmelden"]) {
 		for (const options of [{}, { cookie: "" }]) {
 			const res = await b.get(path, { host: "management.breinhap.com", ...options });
 			assert.equal(res.status, 404, `GET ${path}`);
-			assert.doesNotMatch(res.body, /Mijn opdrachten|koppelcode|Leerling aanmelden/);
+			assert.doesNotMatch(res.body, /Mijn opdrachten|Je code|Leerling aanmelden/);
 			const posted = await b.post(path, { csrf: token, code }, { host: "management.breinhap.com", origin: ORIGIN, ...options });
 			assert.equal(posted.status, 404, `POST ${path}`);
 		}
@@ -618,7 +467,7 @@ test("the Host boundary: the student routes answer 404 on the management Host, a
 		}
 		const state = await b.get("/auth/session", { host: "management.breinhap.com", cookie });
 		assert.deepEqual(JSON.parse(state.body), { active: false, access: false });
-		const made = await b.post("/leerlingen/koppelcode", { csrf: token, learner: "x" }, { host: "management.breinhap.com", origin: ORIGIN, cookie });
+		const made = await b.post("/leerlingen/code", { csrf: token, learner: "x" }, { host: "management.breinhap.com", origin: ORIGIN, cookie });
 		assert.equal(made.status, 303);
 		assert.match(made.location, /^\/login/);
 	}
@@ -627,11 +476,9 @@ test("the Host boundary: the student routes answer 404 on the management Host, a
 	const [name, adultId] = w.people.login("admin").split("=");
 	assert.equal((await b.get("/", { host: "management.breinhap.com", cookie: `${name}=${adultId}` })).status, 200, "a real management session");
 	for (const cookie of [`${name}=${adultId}`, `${STUDENT}=${adultId}`]) {
-		for (const path of ["/p/mijn", "/p/koppelen"]) {
-			const res = await b.get(path, { cookie });
-			assert.equal(res.status, 303, path);
-			assert.equal(res.location, "/p/aanmelden", path);
-		}
+		const res = await b.get("/p/mijn", { cookie });
+		assert.equal(res.status, 303);
+		assert.equal(res.location, "/p/aanmelden");
 		const start = await b.get("/p/aanmelden", { cookie });
 		assert.equal(start.status, 200, "an adult's cookie shows the sign-in form like anyone's");
 		assert.ok(![start.headers["set-cookie"] ?? []].flat().some((line) => line.includes(name)), "the management cookie is neither set nor cleared here");
@@ -642,89 +489,74 @@ test("the Host boundary: the student routes answer 404 on the management Host, a
 	assert.equal(await w.store.getStudentSession(adultId, false), null);
 });
 
-test("a revoked link ends access on the next request", async () => {
+test("a stopped or replaced code ends every session made with it at the next request; archiving too", async () => {
 	const w = await world();
 	const learnerId = await w.learner();
 	const b = browser(w);
-	await b.signIn("jef@school.example");
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
-	assert.equal((await b.get("/p/mijn")).status, 200);
+	const phone = browser(w);
+	const first = await w.code(learnerId);
+	await b.signIn(first);
+	await phone.signIn(first);
 
-	await w.learnerAccounts.unlink(adminPrincipal, learnerId);
-	const next = await b.get("/p/mijn");
-	assert.equal(next.status, 303);
-	assert.equal(next.location, "/p/koppelen", "the very next request no longer opens /p/mijn");
-	assert.doesNotMatch(next.body, /Mijn opdrachten/);
-	const link = await b.get("/p/koppelen");
-	assert.equal(link.status, 200);
-	assert.match(link.body, /Typ je koppelcode/);
+	await w.learnerCodes.stop(adminPrincipal, learnerId);
+	for (const device of [b, phone]) {
+		const id = device.jar.get(STUDENT);
+		const next = await device.get("/p/mijn");
+		assert.equal(next.status, 303);
+		assert.equal(next.location, "/p/aanmelden", "the very next request no longer opens /p/mijn");
+		assert.ok(!device.jar.has(STUDENT));
+		assert.equal(await w.store.client.exists(sessionKey(w, id)), 0);
+	}
+	assert.equal((await b.signIn(first)).status, 400);
 
-	// a new code from the adult links again; archiving the learner profile ends access the same way
-	await b.post("/p/koppelen", { csrf: b.csrf(link.body), code: await w.linkCode(learnerId) });
-	assert.equal((await b.get("/p/mijn")).status, 200);
+	// a new code opens the same profile; making yet another one stops it
+	const second = await w.code(learnerId);
+	assert.equal((await b.signIn(second)).location, "/p/mijn");
+	const third = await w.code(learnerId);
+	assert.equal((await b.get("/p/mijn")).location, "/p/aanmelden");
+	assert.equal((await b.signIn(second)).status, 400);
+	assert.equal((await b.signIn(third)).location, "/p/mijn");
 	await w.directory.archiveLearner(adminPrincipal, learnerId);
-	assert.equal((await b.get("/p/mijn")).location, "/p/koppelen");
+	assert.equal((await b.get("/p/mijn")).location, "/p/aanmelden");
+	assert.equal((await b.signIn(third)).status, 400);
 });
 
-test("rate limits like the adult sign-in: per mailbox, per sign-in attempt and per account for link codes", async () => {
+test("guessing is limited per address, on the real counter, and a refused try does not stop the code", async () => {
 	const w = await world();
+	const code = await w.code(await w.learner());
 	const b = browser(w);
-	// five codes per mailbox per quarter of an hour (the adults' "start-email" counter)
-	for (let n = 0; n < 5; n++) {
-		const page = await b.get("/p/aanmelden");
-		assert.equal((await b.post("/p/aanmelden", { csrf: b.csrf(page.body), email: "druk@school.example" })).status, 303, `request ${n + 1}`);
+	const token = b.csrf((await b.get("/p/aanmelden")).body);
+	for (let n = 0; n < 300; n++) {
+		// the general limit per minute comes first for a fast guesser
+		if (n % 150 === 149) w.clock.time += 61_000;
+		const res = await b.post("/p/aanmelden", { csrf: token, code: "ABCDEFGHJK" });
+		if (res.status === 429) break;
+		assert.equal(res.status, 400, `guess ${n + 1}`);
 	}
-	const page = await b.get("/p/aanmelden");
-	const sixth = await b.post("/p/aanmelden", { csrf: b.csrf(page.body), email: "druk@school.example" });
-	assert.equal(sixth.status, 429);
-	assert.equal(sixth.headers["retry-after"], "60");
-	assert.match(sixth.body, /Dat waren veel pogingen\./);
-	assert.equal(w.people.sent.length, 5);
-	// the counter is the adults' own: the management sign-in for that mailbox is spent too
-	const adult = await b.post("/login", { email: "druk@school.example" }, { host: "management.breinhap.com", origin: ORIGIN, cookie: "" });
-	assert.equal(adult.status, 429);
-
-	// five tries per sign-in attempt, then that attempt is over
-	const c = browser(w);
-	const start = await c.get("/p/aanmelden");
-	await c.post("/p/aanmelden", { csrf: c.csrf(start.body), email: "gok@school.example" });
-	const token = c.csrf((await c.get("/p/aanmelden/code")).body);
-	for (let n = 0; n < 5; n++) assert.equal((await c.post("/p/aanmelden/code", { csrf: token, code: "000000" })).status, 400);
-	const spent = await c.post("/p/aanmelden/code", { csrf: token, code: w.people.codeFor("gok@school.example") });
-	assert.equal(spent.status, 429);
-	assert.match(spent.body, /Leerling aanmelden/);
-	assert.ok(!c.jar.has(STUDENT));
-	assert.equal((await c.get("/p/aanmelden/code")).location, "/p/aanmelden");
-
-	// ten link codes per account per quarter of an hour, on the real Redis counter
-	const d = browser(w);
-	await d.signIn("raad@school.example");
-	const linkToken = d.csrf((await d.get("/p/koppelen")).body);
-	for (let n = 0; n < 10; n++) assert.equal((await d.post("/p/koppelen", { csrf: linkToken, code: "ABCDEFGHJK" })).status, 400, `guess ${n + 1}`);
-	const real = await w.linkCode(await w.learner());
-	const blocked = await d.post("/p/koppelen", { csrf: linkToken, code: real });
+	const blocked = await b.post("/p/aanmelden", { csrf: token, code });
 	assert.equal(blocked.status, 429);
+	assert.equal(blocked.headers["retry-after"], "60");
 	assert.match(blocked.body, /Dat waren veel pogingen\./);
-	assert.equal((await d.get("/p/mijn")).location, "/p/koppelen", "the real code was not spent by the refusal");
+	w.clock.time += 16 * 60_000;
+	assert.equal((await b.post("/p/aanmelden", { csrf: token, code })).location, "/p/mijn");
 });
 
 test("the pages speak nl, fr, en and de", async () => {
 	const w = await world();
 	const expected = {
-		nl: ["nl-BE", "Leerling aanmelden", "Voor leerlingen van 13 jaar of ouder.", "Typ je koppelcode"],
-		fr: ["fr-BE", "Connexion élève", "Pour les élèves de 13 ans ou plus.", "Saisissez votre code de liaison"],
-		en: ["en", "Student sign-in", "For students aged 13 or older.", "Type your link code"],
-		de: ["de-BE", "Anmeldung für Schülerinnen und Schüler", "Für Schülerinnen und Schüler ab 13 Jahren.", "Gib deinen Verbindungscode ein"],
+		nl: ["nl-BE", "Leerling aanmelden", "Voor leerlingen van 13 jaar of ouder.", "Deze code werkt niet."],
+		fr: ["fr-BE", "Connexion élève", "Pour les élèves de 13 ans ou plus.", "Ce code ne fonctionne pas."],
+		en: ["en", "Student sign-in", "For students aged 13 or older.", "This code does not work."],
+		de: ["de-BE", "Anmeldung für Schülerinnen und Schüler", "Für Schülerinnen und Schüler ab 13 Jahren.", "Dieser Code funktioniert nicht."],
 	};
-	for (const [lang, [htmlLang, title, age, linkTitle]] of Object.entries(expected)) {
+	for (const [lang, [htmlLang, title, age, wrong]] of Object.entries(expected)) {
 		const b = browser(w, { lang: `${lang}-BE,${lang};q=0.9` });
 		const start = await b.get("/p/aanmelden");
 		assert.match(start.body, new RegExp(`<html lang="${htmlLang}">`));
 		assert.ok(start.body.includes(`<h1>${title}</h1>`), lang);
 		assert.ok(start.body.includes(age), lang);
-		assert.equal((await b.signIn(`${lang}@school.example`)).location, "/p/koppelen");
-		assert.equal(w.people.sent.at(-1).locale, lang, "the e-mail is asked for in the page's language");
-		assert.ok((await b.get("/p/koppelen")).body.includes(`<h1>${linkTitle}</h1>`), lang);
+		assert.ok((await b.signIn("ABCDEFGHJK")).body.includes(wrong), lang);
+		assert.equal((await b.signIn(await w.code(await w.learner(`Leerling ${lang}`)))).location, "/p/mijn");
 	}
 });
 
@@ -738,22 +570,19 @@ const nextForm = (html) => {
 	return { csrf: grab("csrf"), missie: grab("missie"), stap: grab("stap"), a: grab("a") };
 };
 
-/** A linked adult with a student account: signs in on the public Host, gets a membership and a link. */
-async function linkedAdult(w, email, { role = "breinhap.parent", target } = {}) {
-	const b = browser(w);
-	await b.signIn(email);
-	const sub = w.people.subOf(email);
-	await member(w.store, sub, role);
-	const principal = { sub, role };
+/** An adult with a membership and a link to this learner or group. */
+async function linkedAdult(w, { role = "breinhap.parent", target } = {}) {
+	const principal = { sub: `adult-${randomBytes(4).toString("hex")}`, role };
+	await member(w.store, principal.sub, role);
 	const link = await w.directory.link(adminPrincipal, principal, target);
-	return { b, principal, link };
+	return { principal, link };
 }
 
 test("a student sees the assigned homework on /p/mijn and plays a mission through", async () => {
 	const w = await world();
 	const learnerId = await w.learner("Lina");
 	const publication = await w.publication();
-	const { principal } = await linkedAdult(w, "papa@school.example", { target: { learnerId } });
+	const { principal } = await linkedAdult(w, { target: { learnerId } });
 	const assignment = await w.assignments.assign(principal, {
 		publicationId: publication.id,
 		audienceKind: "learner",
@@ -762,8 +591,7 @@ test("a student sees the assigned homework on /p/mijn and plays a mission throug
 	});
 
 	const b = browser(w);
-	await b.signIn("lina@school.example");
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
+	await b.signIn(await w.code(learnerId));
 	const mine = await b.get("/p/mijn");
 	assert.equal(mine.status, 200);
 	assert.match(mine.body, /Prikkel en reactie/);
@@ -817,7 +645,7 @@ test("the list sorts closing soonest first, and an assignment without a date com
 	const learnerId = await w.learner("Lina");
 	const first = await w.publication();
 	const second = await w.publication();
-	const { principal } = await linkedAdult(w, "papa@school.example", { target: { learnerId } });
+	const { principal } = await linkedAdult(w, { target: { learnerId } });
 	const soon = await w.assignments.assign(principal, {
 		publicationId: first.id,
 		audienceKind: "learner",
@@ -831,8 +659,7 @@ test("the list sorts closing soonest first, and an assignment without a date com
 	});
 
 	const b = browser(w);
-	await b.signIn("lina@school.example");
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
+	await b.signIn(await w.code(learnerId));
 	const mine = await b.get("/p/mijn");
 	const order = [...mine.body.matchAll(/\/p\/mijn\/([0-9a-f-]{36})/g)].map((m) => m[1]);
 	assert.deepEqual(order, [soon.id, later.id], "the dated one first, the undated one last");
@@ -842,10 +669,9 @@ test("honest states: nothing assigned yet, and one calm page for every id the le
 	const w = await world();
 	const learnerId = await w.learner("Lina");
 	const publication = await w.publication();
-	const { principal } = await linkedAdult(w, "papa@school.example", { target: { learnerId } });
+	const { principal } = await linkedAdult(w, { target: { learnerId } });
 	const b = browser(w);
-	await b.signIn("lina@school.example");
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
+	await b.signIn(await w.code(learnerId));
 	const goneTitle = /Deze opdracht is niet meer beschikbaar/;
 	const foreign = "/p/mijn/00000000-0000-1000-8000-000000000000";
 
@@ -921,15 +747,14 @@ test("a group assignment follows the group, and no name — adult, group or lear
 	const group = await w.directory.createGroup(adminPrincipal, { name: "Klas 3A" });
 	await w.directory.addToGroup(adminPrincipal, { groupId: group, learnerId });
 	const publication = await w.publication();
-	const { principal, link } = await linkedAdult(w, "juf@school.example", {
+	const { principal, link } = await linkedAdult(w, {
 		role: "breinhap.teacher",
 		target: { groupId: group },
 	});
 	const assignment = await w.assignments.assign(principal, { publicationId: publication.id, audienceKind: "group", audienceId: group });
 
 	const b = browser(w);
-	await b.signIn("lina@school.example");
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
+	await b.signIn(await w.code(learnerId));
 	const mine = await b.get("/p/mijn");
 	assert.match(mine.body, /Prikkel en reactie/);
 	assert.doesNotMatch(mine.body, /Klas 3A|Bram|Lina|juf|Juf/);
@@ -941,8 +766,8 @@ test("a group assignment follows the group, and no name — adult, group or lear
 
 	// a learner outside the group gets the same calm page as everyone else
 	const other = browser(w);
-	assert.equal((await other.signIn("bram@school.example")).location, "/p/koppelen");
-	assert.equal((await other.get(`/p/mijn/${id}`)).location, "/p/koppelen");
+	assert.equal((await other.signIn(await w.code(await w.learner("Bram")))).location, "/p/mijn");
+	assert.equal((await other.get(`/p/mijn/${id}`)).status, 404);
 
 	// the teacher's link to the group is revoked: the homework stops without an error page
 	await w.directory.unlink(adminPrincipal, link);
@@ -956,15 +781,14 @@ test("the assignment steps need the session's CSRF token and the exact Origin", 
 	const w = await world();
 	const learnerId = await w.learner("Lina");
 	const publication = await w.publication();
-	const { principal } = await linkedAdult(w, "papa@school.example", { target: { learnerId } });
+	const { principal } = await linkedAdult(w, { target: { learnerId } });
 	const assignment = await w.assignments.assign(principal, {
 		publicationId: publication.id,
 		audienceKind: "learner",
 		audienceId: learnerId,
 	});
 	const b = browser(w);
-	await b.signIn("lina@school.example");
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
+	await b.signIn(await w.code(learnerId));
 	const detail = await b.get(`/p/mijn/${assignment.id}`);
 	assert.equal(detail.status, 200);
 	const token = b.csrf(detail.body);
@@ -991,7 +815,7 @@ test("the assignment steps need the session's CSRF token and the exact Origin", 
 test("the assignment pages speak nl, fr, en and de", async () => {
 	const w = await world();
 	const publication = await w.publication();
-	const { principal } = await linkedAdult(w, "papa@school.example", { target: { learnerId: await w.learner("Eerste") } });
+	const { principal } = await linkedAdult(w, { target: { learnerId: await w.learner("Eerste") } });
 	const expected = {
 		nl: ["nl-BE", "Mijn opdrachten", "Van je ouder", "Tot en met", "Deze opdracht is niet meer beschikbaar"],
 		fr: ["fr-BE", "Mes devoirs", "De votre parent", "Jusqu’au", "Ce devoir n’est plus disponible"],
@@ -1008,8 +832,7 @@ test("the assignment pages speak nl, fr, en and de", async () => {
 			availableUntil: iso(Date.now() + DAY),
 		});
 		const b = browser(w, { lang: `${lang}-BE,${lang};q=0.9` });
-		await b.signIn(`${lang}@school.example`);
-		await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
+		await b.signIn(await w.code(learnerId));
 		const mine = await b.get("/p/mijn");
 		assert.match(mine.body, new RegExp(`<html lang="${htmlLang}">`), lang);
 		assert.ok(mine.body.includes(`<h1>${mineTitle}</h1>`), lang);
@@ -1092,7 +915,7 @@ const launch = (endpoint) =>
 	});
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
-test("browser, JavaScript off: sign in, link, land on /p/mijn and sign out at 320, 390 and 1280 px, with no outside request", async () => {
+test("browser, JavaScript off: type the code, land on /p/mijn and sign out at 320, 390 and 1280 px, with no outside request", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "breinhap-student-browser-"));
 	const w = await world();
 	let chrome;
@@ -1101,8 +924,7 @@ test("browser, JavaScript off: sign in, link, land on /p/mijn and sign out at 32
 		front = await https(w, dir);
 		chrome = await launch(front.endpoint);
 		for (const [width, height] of [[320, 640], [390, 800], [1280, 800]]) {
-			const email = `leerling${width}@school.example`;
-			const linkCode = await w.linkCode(await w.learner(`Leerling ${width}`));
+			const code = await w.code(await w.learner(`Leerling ${width}`));
 			const context = await chrome.newContext({ ignoreHTTPSErrors: true, locale: "nl-BE", viewport: { width, height }, javaScriptEnabled: false, reducedMotion: "reduce" });
 			const page = await context.newPage();
 			const seen = [];
@@ -1119,28 +941,16 @@ test("browser, JavaScript off: sign in, link, land on /p/mijn and sign out at 32
 			assert.equal(await page.getByRole("main").count(), 1);
 			assert.ok(await page.getByText("Voor leerlingen van 13 jaar of ouder.").isVisible());
 			await fits("the sign-in page");
-			// the field's label, and the keyboard alone: type, Enter
-			await page.getByLabel("Je e-mailadres").fill(email);
-			await page.keyboard.press("Enter");
-			await page.waitForURL(`${PUBLIC}/p/aanmelden/code`);
-			await fits("the code page");
 			// a wrong code first: the message appears, nothing is lost
-			await page.getByLabel("Code uit de e-mail").fill("000000");
+			await page.getByLabel("Je code").fill("ABCD-EFGH-JK");
 			await page.getByRole("button", { name: "Aanmelden" }).click();
 			await page.getByRole("alert").waitFor();
-			assert.match(await page.getByRole("alert").innerText(), /Die code klopt nog niet\./);
-			await fits("the code page with a message");
-			await page.getByLabel("Code uit de e-mail").fill(w.people.codeFor(email));
-			await page.getByRole("button", { name: "Aanmelden" }).click();
-			await page.waitForURL(`${PUBLIC}/p/koppelen`);
-			assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "Typ je koppelcode");
-			await fits("the link page");
-			await page.getByLabel("Koppelcode").fill("ABCD-EFGH-JK");
-			await page.getByRole("button", { name: "Koppelen" }).click();
-			await page.getByRole("alert").waitFor();
-			await fits("the link page with a message");
-			await page.getByLabel("Koppelcode").fill(`${linkCode.slice(0, 4)}-${linkCode.slice(4, 8)}-${linkCode.slice(8)}`);
-			await page.getByRole("button", { name: "Koppelen" }).click();
+			assert.match(await page.getByRole("alert").innerText(), /Deze code werkt niet\./);
+			await fits("the sign-in page with a message");
+			if (process.env.STUDIO_SHOTS) await page.screenshot({ path: join(process.env.STUDIO_SHOTS, `code-${width}.png`), fullPage: true });
+			// the field's label, and the keyboard alone: type, Enter
+			await page.getByLabel("Je code").fill(displayCode(code));
+			await page.keyboard.press("Enter");
 			await page.waitForURL(`${PUBLIC}/p/mijn`);
 			assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "Mijn opdrachten");
 			await fits("/p/mijn");
@@ -1161,10 +971,10 @@ test("browser, JavaScript off: sign in, link, land on /p/mijn and sign out at 32
 			await page.goto(`${PUBLIC}/p/mijn`);
 			await page.waitForURL(`${PUBLIC}/p/aanmelden`);
 
-			// every request stayed on the public origin; no code or address in any URL
+			// every request stayed on the public origin; no code in any URL
 			// (the shared learner layout names the site's favicon, which the browser may ask this origin for)
 			assert.ok(seen.every((u) => new URL(u).origin === PUBLIC && (new URL(u).pathname.startsWith("/p/") || /^\/favicon\.(ico|svg)$/.test(new URL(u).pathname))), seen.join("\n"));
-			assert.ok(seen.every((u) => !u.includes(linkCode) && !u.includes("school.example") && !new URL(u).search), seen.join("\n"));
+			assert.ok(seen.every((u) => !u.includes(code) && !u.includes(displayCode(code)) && !new URL(u).search), seen.join("\n"));
 			await context.close();
 		}
 		assert.ok(front.requests.every((r) => r.host === "breinhap.com"), "the browser only ever asked for the public Host");
@@ -1175,7 +985,7 @@ test("browser, JavaScript off: sign in, link, land on /p/mijn and sign out at 32
 	}
 });
 
-test("browser, JavaScript off: the shared-computer choice gives a cookie that ends with the browser, and an adult is pointed to management", async () => {
+test("browser, JavaScript off: the shared-computer choice gives a cookie that ends with the browser; adults have a link to management", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "breinhap-student-shared-"));
 	const w = await world();
 	let chrome;
@@ -1187,27 +997,15 @@ test("browser, JavaScript off: the shared-computer choice gives a cookie that en
 		const page = await context.newPage();
 		await page.goto(`${PUBLIC}/p/aanmelden`);
 		assert.equal(await page.locator("html").getAttribute("lang"), "fr-BE");
-		await page.getByLabel("Votre adresse e-mail").fill("eleve@school.example");
+		assert.equal(await page.getByRole("link", { name: "Aller à la gestion Breinhap" }).getAttribute("href"), "https://management.breinhap.com/login");
+		await page.getByLabel("Votre code").fill(await w.code(await w.learner()));
 		await page.getByLabel(/Je suis sur un ordinateur partagé/).check();
-		await page.getByRole("button", { name: "Envoyez-moi un code" }).click();
-		await page.waitForURL(`${PUBLIC}/p/aanmelden/code`);
-		await page.getByLabel("Code reçu par e-mail").fill(w.people.codeFor("eleve@school.example"));
 		await page.getByRole("button", { name: "Se connecter" }).click();
-		await page.waitForURL(`${PUBLIC}/p/koppelen`);
+		await page.waitForURL(`${PUBLIC}/p/mijn`);
 		const session = (await context.cookies()).find((c) => c.name === STUDENT);
 		assert.equal(session.expires, -1, "a session cookie: gone when the browser closes");
 		await page.getByRole("button", { name: "Se déconnecter" }).click();
 		await page.waitForURL(`${PUBLIC}/p/aanmelden`);
-
-		// an adult: no session, a link to management
-		await page.getByLabel("Votre adresse e-mail").fill("juf@example.test");
-		await page.getByRole("button", { name: "Envoyez-moi un code" }).click();
-		await page.waitForURL(`${PUBLIC}/p/aanmelden/code`);
-		await page.getByLabel("Code reçu par e-mail").fill(w.people.codeFor("juf@example.test"));
-		await page.getByRole("button", { name: "Se connecter" }).click();
-		await page.getByRole("heading", { level: 1, name: "Cette page est pour les élèves" }).waitFor();
-		assert.equal(await page.getByRole("link", { name: "Aller à la gestion Breinhap" }).getAttribute("href"), "https://management.breinhap.com/login");
-		assert.ok(!(await context.cookies()).some((c) => c.name === STUDENT));
 	} finally {
 		await chrome?.close();
 		await new Promise((resolve) => (front ? front.server.close(resolve) : resolve()));
@@ -1231,20 +1029,20 @@ const progressRows = async (learnerId) =>
 	(await pool.query("SELECT mission_id, page, answers, state, finished_at, version, publication_hash FROM assignment_progress WHERE learner_id = $1 ORDER BY assignment_id", [learnerId])).rows;
 
 /** A student with one assignment from a linked parent, signed in and linked: ready on /p/mijn. */
-async function assignedStudent(w, { email = "lina@school.example", name = "Lina" } = {}) {
+async function assignedStudent(w, { name = "Lina" } = {}) {
 	const learnerId = await w.learner(name);
 	const publication = await w.publication();
-	const { principal } = await linkedAdult(w, `ouder-${randomBytes(3).toString("hex")}@school.example`, { target: { learnerId } });
+	const { principal } = await linkedAdult(w, { target: { learnerId } });
 	const assignment = await w.assignments.assign(principal, { publicationId: publication.id, audienceKind: "learner", audienceId: learnerId, availableUntil: iso(Date.now() + 7 * DAY) });
 	const b = browser(w);
-	await b.signIn(email);
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
-	return { learnerId, publication, principal, assignment, b, path: `/p/mijn/${assignment.id}` };
+	const code = await w.code(learnerId);
+	await b.signIn(code);
+	return { code, learnerId, publication, principal, assignment, b, path: `/p/mijn/${assignment.id}` };
 }
 
 test("progress: pause, then resume on another device at the same page with the same answers, and Klaar on /p/mijn", async () => {
 	const w = await world();
-	const { learnerId, b, path } = await assignedStudent(w);
+	const { code, learnerId, b, path } = await assignedStudent(w);
 	assert.match((await b.get("/p/mijn")).body, /class="badge">Nieuw</);
 	const detail = await b.get(path);
 	const start = formFor(detail.body, "start");
@@ -1270,9 +1068,9 @@ test("progress: pause, then resume on another device at the same page with the s
 	assert.match(paused.body, /Je antwoorden zijn bewaard\. Je kunt later verder, ook op een ander toestel\./);
 	assert.match((await b.get("/p/mijn")).body, /class="badge">Bezig</);
 
-	// another device: the same account, a new session, nothing in its browser
+	// another device: the same code, a new session, nothing in its browser
 	const phone = browser(w);
-	await phone.signIn("lina@school.example");
+	await phone.signIn(code);
 	const there = await phone.get(path);
 	assert.match(there.body, /Bezig · stap 3 van 4/);
 	const resumed = await phone.post(path, formFor(there.body, "verder"));
@@ -1409,21 +1207,20 @@ test("progress: signing out and switching accounts keeps each student's progress
 
 	// the same browser, another student
 	const tom = await w.learner("Tom");
-	await lina.b.signIn("tom@school.example");
-	await lina.b.post("/p/koppelen", { csrf: lina.b.csrf((await lina.b.get("/p/koppelen")).body), code: await w.linkCode(tom) });
+	await lina.b.signIn(await w.code(tom));
 	assert.equal((await lina.b.get(lina.path)).status, 404, "Lina's assignment is not Tom's");
 	const tamper = await lina.b.post(lina.path, { csrf: lina.b.csrf((await lina.b.get("/p/mijn")).body), missie: "0", doe: "verder" });
 	assert.equal(tamper.status, 404);
 	assert.match((await lina.b.get("/p/mijn/gegevens")).body, /Er is geen voortgang bewaard\./);
 	await lina.b.post("/p/afmelden", { csrf: lina.b.csrf((await lina.b.get("/p/mijn")).body) });
 
-	await lina.b.signIn("lina@school.example");
+	await lina.b.signIn(lina.code);
 	assert.match((await lina.b.get(lina.path)).body, /Bezig · stap 2 van 4/);
 });
 
-test("progress: the student's own data page shows what is stored, downloads it, clears one or all, and ends the link", async () => {
+test("progress: the student's own data page shows what is stored, downloads it and clears one or all", async () => {
 	const w = await world();
-	const { learnerId, principal, b, path } = await assignedStudent(w);
+	const { code, learnerId, principal, b, path } = await assignedStudent(w);
 	const second = await w.publication();
 	const other = await w.assignments.assign(principal, { publicationId: second.id, audienceKind: "learner", audienceId: learnerId });
 	const otherPath = `/p/mijn/${other.id}`;
@@ -1438,13 +1235,15 @@ test("progress: the student's own data page shows what is stored, downloads it, 
 	const page = await b.get("/p/mijn/gegevens");
 	assert.equal(page.status, 200);
 	assert.match(page.body, /<h1>Mijn gegevens<\/h1>/);
-	assert.match(page.body, /Breinhap bewaart dat adres in je account/);
-	assert.match(page.body, /Sinds .* is je account gekoppeld/);
+	assert.match(page.body, /<p>Lina, Jaar 3\. /);
+	assert.match(page.body, /Breinhap heeft geen e-mailadres of wachtwoord van jou/);
+	assert.match(page.body, /Je code werkt sinds /);
+	assert.match(page.body, /Wie jouw code heeft, kan deze pagina openen/);
 	assert.match(page.body, /Wat is een prikkel\?: Bezig · 1 antwoord\(en\) · begonnen op /);
 	assert.match(page.body, /90 dagen nadat een opdracht afloopt of wordt ingetrokken/);
-	assert.match(page.body, /ziet je antwoorden en je score niet/);
-	assert.match(page.body, /href="\/p\/account-verwijderen"/);
-	assert.doesNotMatch(page.body, /lina@school\.example|Lina|ouder-/, "no e-mail address, profile name or adult");
+	assert.match(page.body, /krijgt je antwoorden en je score niet te zien/);
+	assert.match(page.body, /Vraag het aan de volwassene die je de code gaf, of mail <a href="mailto:privacy@asafarim\.site">/);
+	assert.ok(!page.body.includes(principal.sub) && !page.body.includes(code) && !page.body.includes(displayCode(code)), "no adult and no code");
 	assert.doesNotMatch(page.body, /<script(?! src="\/p\/assets\/demo-banner\.js"><\/script>)|style=|<style/);
 
 	const download = await b.get("/p/mijn/gegevens/download");
@@ -1454,7 +1253,9 @@ test("progress: the student's own data page shows what is stored, downloads it, 
 	const data = JSON.parse(download.body);
 	assert.equal(data.progress.length, 2);
 	assert.deepEqual(data.progress.find((p) => p.assignmentId === (path.split("/").pop())).answers, "2c1");
-	assert.doesNotMatch(download.body, /lina@school\.example|"sub"|Lina/);
+	assert.deepEqual([data.name, data.schoolYear], ["Lina", 3]);
+	assert.ok(Date.parse(data.codeSince));
+	assert.ok(!/"sub"|adult-/.test(download.body) && !download.body.includes(code));
 
 	// clearing needs the session's token
 	assert.equal((await b.post("/p/mijn/gegevens/wissen", { opdracht: other.id })).status, 403);
@@ -1468,74 +1269,9 @@ test("progress: the student's own data page shows what is stored, downloads it, 
 	await b.post("/p/mijn/gegevens/wissen", { csrf: b.csrf(page.body), zeker: "1" });
 	assert.deepEqual(await progressRows(learnerId), []);
 	assert.match((await b.get("/p/mijn/gegevens")).body, /Er is geen voortgang bewaard\./);
-
-	// ending the link deletes the progress at once and goes back to the link-code step
-	await b.post(path, formFor((await b.get(path)).body, "start"));
-	assert.equal((await b.post("/p/mijn/gegevens/ontkoppelen", { csrf: b.csrf(page.body) })).status, 400);
-	const unlinked = await b.post("/p/mijn/gegevens/ontkoppelen", { csrf: b.csrf(page.body), zeker: "1" });
-	assert.equal(unlinked.location, "/p/koppelen");
-	assert.deepEqual(await progressRows(learnerId), []);
-	assert.equal((await b.get("/p/mijn")).location, "/p/koppelen");
-	assert.equal((await b.get("/p/mijn/gegevens")).location, "/p/koppelen");
-	const { rows } = await pool.query("SELECT unlinked_at FROM learner_accounts WHERE learner_id = $1", [learnerId]);
-	assert.ok(rows[0].unlinked_at, "the history row stays, marked unlinked");
-	// the same learner can be linked again with a new code
-	await b.post("/p/koppelen", { csrf: b.csrf((await b.get("/p/koppelen")).body), code: await w.linkCode(learnerId) });
-	assert.equal((await b.get("/p/mijn")).status, 200);
 });
 
-test("a student deletes their account: the link, the progress and every session end at once; the profile stays", async () => {
-	const w = await world();
-	const { learnerId, b, path } = await assignedStudent(w);
-	await b.post(path, formFor((await b.get(path)).body, "start"));
-	const email = "lina@school.example";
-	const sub = w.people.subOf(email);
-	const phone = browser(w);
-	assert.equal((await phone.signIn(email)).location, "/p/mijn");
-
-	const page = await b.get("/p/account-verwijderen");
-	assert.equal(page.status, 200);
-	assert.match(page.body, /<h1>Je account verwijderen<\/h1>/);
-	assert.match(page.body, /blijft op hun lijst/);
-	const csrf = b.csrf(page.body);
-	assert.equal((await b.post("/p/account-verwijderen", { zeker: "1" })).status, 403);
-	assert.equal((await b.post("/p/account-verwijderen", { csrf, zeker: "1" }, { origin: ORIGIN })).status, 403);
-	assert.match((await b.post("/p/account-verwijderen", { csrf })).body, /role="alert">Vink eerst aan/);
-	assert.equal((await progressRows(learnerId)).length, 1, "nothing is gone without the tick");
-
-	// the account database is down after the link ended: it says so, and the same button finishes the job
-	w.people.unavailable = true;
-	assert.equal((await b.post("/p/account-verwijderen", { csrf, zeker: "1" })).status, 503);
-	assert.equal(w.people.subOf(email), sub);
-	w.people.unavailable = false;
-	const gone = await b.post("/p/account-verwijderen", { csrf, zeker: "1" });
-	assert.equal(gone.status, 200);
-	assert.match(gone.body, /<h1>Je account is verwijderd<\/h1>/);
-	assert.ok(!b.jar.has(STUDENT));
-	assert.equal(w.people.subOf(email), undefined);
-	assert.deepEqual(await progressRows(learnerId), []);
-	assert.equal((await phone.get("/p/mijn")).location, "/p/aanmelden", "the other device is signed out too");
-	assert.ok((await w.directory.overview(adminPrincipal)).learners.some((l) => l.id === learnerId));
-
-	// the same address starts afresh, and can delete again without ever typing a link code
-	const again = browser(w);
-	assert.equal((await again.signIn(email)).location, "/p/koppelen");
-	assert.notEqual(w.people.subOf(email), sub);
-	const link = await again.get("/p/koppelen");
-	assert.match(link.body, /href="\/p\/account-verwijderen"/);
-	assert.equal((await again.post("/p/account-verwijderen", { csrf: again.csrf(link.body), zeker: "1" })).status, 200);
-	assert.equal(w.people.subOf(email), undefined);
-
-	// someone who meanwhile asked for an adult role uses the account elsewhere: not deleted here
-	const waiting = browser(w);
-	await waiting.signIn(email);
-	await w.store.requestRole(w.people.subOf(email), "breinhap.parent", { firstName: "Jan", lastName: "P", email });
-	const refused = await waiting.post("/p/account-verwijderen", { csrf: waiting.csrf((await waiting.get("/p/koppelen")).body), zeker: "1" });
-	assert.equal(refused.status, 403);
-	assert.ok(w.people.subOf(email));
-});
-
-test("progress retention: 90 days after revocation or the window's end; at once on archive and on an administrator's unlink", async () => {
+test("progress retention: 90 days after revocation or the window's end; 90 days after a stopped code; at once on archive", async () => {
 	const w = await world();
 	const lina = await assignedStudent(w);
 	await lina.b.post(lina.path, formFor((await lina.b.get(lina.path)).body, "start"));
@@ -1547,17 +1283,27 @@ test("progress retention: 90 days after revocation or the window's end; at once 
 	assert.deepEqual(await progressRows(lina.learnerId), []);
 
 	// a closed window counts from its end
-	const tom = await assignedStudent(w, { email: "tom@school.example", name: "Tom" });
+	const tom = await assignedStudent(w, { name: "Tom" });
 	await tom.b.post(tom.path, formFor((await tom.b.get(tom.path)).body, "start"));
 	assert.deepEqual(await at(7 + 89).retain(), { progress: 0 });
 	assert.deepEqual(await at(7 + 91).retain(), { progress: 1 });
 
-	// an administrator's unlink and archiving the profile delete at once
-	const ana = await assignedStudent(w, { email: "ana@school.example", name: "Ana" });
-	await ana.b.post(ana.path, formFor((await ana.b.get(ana.path)).body, "start"));
-	await w.learnerAccounts.unlink(adminPrincipal, ana.learnerId);
-	assert.deepEqual(await progressRows(ana.learnerId), []);
-	const bo = await assignedStudent(w, { email: "bo@school.example", name: "Bo" });
+	// a stopped code keeps the progress for a new code; without one it goes after 90 days
+	const ana = await assignedStudent(w, { name: "Ana" });
+	const open = await w.assignments.assign(ana.principal, { publicationId: (await w.publication()).id, audienceKind: "learner", audienceId: ana.learnerId });
+	const openPath = `/p/mijn/${open.id}`;
+	await ana.b.post(openPath, formFor((await ana.b.get(openPath)).body, "start"));
+	assert.deepEqual(await at(400).retain(), { progress: 0 }, "a working code and no end date");
+	await w.learnerCodes.stop(adminPrincipal, ana.learnerId);
+	assert.deepEqual(await at(89).retain(), { progress: 0 });
+	const back = await w.code(ana.learnerId);
+	assert.deepEqual(await at(91).retain(), { progress: 0 }, "a new code came in time");
+	await ana.b.signIn(back);
+	assert.match((await ana.b.get(openPath)).body, /Bezig · stap 1 van 4/);
+	await w.learnerCodes.stop(adminPrincipal, ana.learnerId);
+	assert.deepEqual(await at(91).retain(), { progress: 1 });
+	// archiving the profile deletes at once
+	const bo = await assignedStudent(w, { name: "Bo" });
 	await bo.b.post(bo.path, formFor((await bo.b.get(bo.path)).body, "start"));
 	await w.directory.archiveLearner(adminPrincipal, bo.learnerId);
 	assert.deepEqual(await progressRows(bo.learnerId), []);
@@ -1598,9 +1344,9 @@ test("progress pages speak nl, fr, en and de", async () => {
 		de: ["Pausiert", "Meine Daten", "Begonnen"],
 	};
 	for (const [lang, [paused, data, busy]] of Object.entries(expected)) {
-		const s = await assignedStudent(w, { email: `${lang}@school.example`, name: `Leerling ${lang}` });
+		const s = await assignedStudent(w, { name: `Leerling ${lang}` });
 		const b = browser(w, { lang: `${lang}-BE,${lang};q=0.9` });
-		await b.signIn(`${lang}@school.example`);
+		await b.signIn(s.code);
 		const warm = await b.post(s.path, formFor((await b.get(s.path)).body, "start"));
 		assert.ok((await b.post(s.path, formFor(warm.body, "pauze"))).body.includes(`<h1>${paused}</h1>`), lang);
 		assert.ok((await b.get("/p/mijn/gegevens")).body.includes(`<h1>${data}</h1>`), lang);

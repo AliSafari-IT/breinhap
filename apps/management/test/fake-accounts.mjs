@@ -74,15 +74,6 @@ export function fakeAccounts({ now = Date.now, accounts = new Map() } = {}) {
 			return [set(SESSION_COOKIE, "", 0)];
 		},
 		isActive: async (sub) => !revoked.has(sub),
-		students: {
-			startEmail: (input) => fake.send({ ...input, intent: "register" }),
-			verifyEmail: (input) => fake.check(input),
-			async deleteAccount(sub) {
-				if (fake.unavailable) throw new Error("database unavailable");
-				for (const [email, id] of accounts) if (id === sub) accounts.delete(email);
-				revoked.add(sub);
-			},
-		},
 		handle: async () => ({ status: 404, body: "{}", type: "application/json; charset=utf-8", headers: {} }),
 	};
 	return fake;

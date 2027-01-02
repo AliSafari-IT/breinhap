@@ -294,13 +294,9 @@ export class Directory {
 			"UPDATE adult_links SET revoked_at = now(), revoked_by = $3 WHERE workspace_id = $1 AND learner_id = $2 AND revoked_at IS NULL",
 			[this.workspace, id, principal.sub],
 		);
-		// the student's account is free again for another profile, and a waiting code no longer works
+		// the student's code stops working at the next request
 		await db.query(
-			"UPDATE learner_accounts SET unlinked_at = greatest(now(), linked_at) WHERE workspace_id = $1 AND learner_id = $2 AND unlinked_at IS NULL",
-			[this.workspace, id],
-		);
-		await db.query(
-			"UPDATE learner_link_codes SET revoked_at = now() WHERE workspace_id = $1 AND learner_id = $2 AND used_at IS NULL AND revoked_at IS NULL",
+			"UPDATE learner_codes SET stopped_at = greatest(now(), created_at) WHERE workspace_id = $1 AND learner_id = $2 AND stopped_at IS NULL",
 			[this.workspace, id],
 		);
 		// breinhap#36: the student's stored progress is deleted with the profile, at once

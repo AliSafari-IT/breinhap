@@ -6,14 +6,9 @@ import { createAppAuth, smtpMailer } from "@asafarim/app-auth/server";
  * Breinhap's own accounts (@asafarim/app-auth): e-mail codes, passkeys and sessions in Breinhap's own database
  * (the app_auth_* tables), with the codes sent through Breinhap's own mail account. No other service is asked who
  * somebody is. What a person may do stays where it was: the memberships in IdentityStore.
- *
- * Two installations share the tables, the secret and so the limits:
- * - management.breinhap.com, for the adults: app-auth's own sessions (12 hours, 30 minutes idle) and passkeys;
- * - breinhap.com, for students: only the e-mail codes. Their session stays the one of learner/student.mjs, with its
- *   own cookie, lifetimes and shared-computer choice, so a student cookie never works on management.
+ * Only adults have an account: a student starts with a code from an adult (learner-codes.mjs, learner/student.mjs).
  */
 export const MANAGEMENT_ORIGIN = "https://management.breinhap.com";
-export const STUDENT_ORIGIN = "https://breinhap.com";
 export const AUTH_PATH = "/api/auth";
 /** How recent a sign-in must be for changes in "Toegang beheren". */
 export const FRESH_MINUTES = 5;
@@ -68,12 +63,6 @@ export function createAccounts({ pool, secret, mailer, now = Date.now, onSecurit
 		// a short outage window: an ended session must not live on
 		session: { absoluteMinutes: 12 * 60, idleMinutes: 30, freshMinutes: FRESH_MINUTES, storeOutageGraceMinutes: 1 },
 		onSecurityEvent,
-	});
-	const students = createAppAuth({
-		...shared,
-		origin: STUDENT_ORIGIN,
-		cookiePrefix: "breinhap-code",
-		session: { absoluteMinutes: 1, idleMinutes: 1 },
 	});
 	const admin = createAdmin(pool, { now });
 
@@ -160,47 +149,6 @@ export function createAccounts({ pool, secret, mailer, now = Date.now, onSecurit
 			return done.cookies.length ? done.cookies : [`${adults.cookieNames.session}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure`];
 		},
 		isActive: (sub) => admin.isActive(sub),
-		/** Students on breinhap.com/p: a code only; `challenge` is kept in their server-side sign-in flow. */
-		students: {
-			async startEmail({ email, locale, clientIp }) {
-				// "register": a student has no separate registration, so a new address gets a code too
-				const sent = await ask(students, STUDENT_ORIGIN, "/email/start", { body: { email, locale, intent: "register" }, clientIp });
-				if (!sent.ok) return failed(sent);
-				const challenge = cookieIn(sent.cookies.map((c) => c.split(";")[0]).join("; "), students.cookieNames.pending);
-				return challenge ? { ok: true, challenge } : { ok: false, error: "unavailable" };
-			},
-			async verifyEmail({ challenge, code, clientIp }) {
-				const done = await ask(students, STUDENT_ORIGIN, "/email/verify", {
-					body: { code },
-					cookie: `${students.cookieNames.pending}=${challenge}`,
-					clientIp,
-				});
-				if (!done.ok) return failed(done);
-				// app-auth's own session is not used for students: it ends here and its token never leaves the server
-				await ask(students, STUDENT_ORIGIN, "/logout", { cookie: done.cookies.map((c) => c.split(";")[0]).join("; ") }).catch(() => {});
-				return { ok: true, sub: done.body.user.id, email: done.body.user.email };
-			},
-			/**
-			 * Deletes a student's account: the address with everything that hangs on it (the tables cascade), its codes,
-			 * and the person in app-auth's log. The same steps as app-auth 1.0.0's own "delete my account", which needs an
-			 * app-auth session and students have none (learner/student.mjs checks theirs). Safe to repeat.
-			 */
-			async deleteAccount(sub) {
-				const db = await pool.connect();
-				try {
-					await db.query("BEGIN");
-					const { rows } = await db.query("DELETE FROM app_auth_users WHERE id = $1 RETURNING email", [sub]);
-					if (rows[0]) await db.query("DELETE FROM app_auth_codes WHERE email = $1", [rows[0].email]);
-					await db.query("UPDATE app_auth_audit SET user_id = NULL WHERE user_id = $1", [sub]);
-					await db.query("COMMIT");
-				} catch (error) {
-					await db.query("ROLLBACK").catch(() => {});
-					throw error;
-				} finally {
-					db.release();
-				}
-			},
-		},
 		purge: () => adults.purge(),
 	};
 }

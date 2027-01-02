@@ -14,14 +14,13 @@ const request = (cookie, method = "GET", body = "", origin = ORIGIN) =>
 async function pilot() {
 	let time = Date.now();
 	const store = await makeStore(() => time);
-	const students = new Set();
 	const accounts = fakeAccounts({ now: () => time });
 	await member(store, "admin", "breinhap.admin");
-	const identity = createIdentity({ accounts, store, isStudent: async (sub) => students.has(sub), now: () => time });
-	return { store, identity, accounts, students, login: (sub, age = 0) => accounts.login(sub, { age }), advance: (ms) => (time += ms) };
+	const identity = createIdentity({ accounts, store, now: () => time });
+	return { store, identity, accounts, login: (sub, age = 0) => accounts.login(sub, { age }), advance: (ms) => (time += ms) };
 }
 
-test("a workspace membership is required, and ends access at once; an account linked to a learner never has it", async () => {
+test("a workspace membership is required, and ends access at once", async () => {
 	const p = await pilot();
 	const cookie = p.login("recipient");
 	assert.equal(await p.identity.access(request(cookie)), "denied");
@@ -35,10 +34,6 @@ test("a workspace membership is required, and ends access at once; an account li
 		assert.equal(await p.identity.principal(request(cookie)), null, role);
 	}
 	await member(p.store, "recipient", "breinhap.admin");
-	p.students.add("recipient");
-	assert.equal(await p.identity.access(request(cookie)), "denied");
-	assert.equal((await p.identity.privileged(request(cookie))).response.status, 403);
-	p.students.clear();
 	await p.store.revokeMember("recipient");
 	assert.equal(await p.identity.access(request(cookie)), "denied");
 });
@@ -78,9 +73,6 @@ test("known-subject invitation rejects another identity and accepts once only wi
 	assert.equal(await accept(p.login("other")), 403);
 	assert.equal(await accept(p.login("recipient", 301)), 428);
 	const correct = p.login("recipient");
-	p.students.add("recipient");
-	assert.equal(await accept(correct), 403, "an account linked to a learner");
-	p.students.clear();
 	const req = request(correct + invite);
 	assert.equal((await p.identity.acceptInvitation(req)).status, 200);
 	assert.equal(await accept(correct, "POST", "csrf=forged"), 403);

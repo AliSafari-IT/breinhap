@@ -82,8 +82,6 @@ export function createIdentity({
 	accounts,
 	/** IdentityStore: memberships, role requests, invitations, sign-in forms, voices. */
 	store,
-	/** Whether an account is linked to a learner profile: such an account never gets adult access. */
-	isStudent = async () => false,
 	audit = store ? store.audit.bind(store) : async () => {},
 	now = Date.now,
 	/** breinhap#135: students may sign in on breinhap.com/p. Off until Breinhap's owner switches it on. */
@@ -109,10 +107,8 @@ export function createIdentity({
 		const membership = await store.membership(value.saved.sub);
 		// app-auth proves who someone is; the Breinhap membership says which adult role they have. A self-chosen
 		// role becomes a membership only after a Breinhap administrator approves it, the first administrator is
-		// made on the server (bootstrap.mjs), and a student's account never gets adult access.
-		const studentOnly = await isStudent(value.saved.sub);
+		// made on the server (bootstrap.mjs).
 		const allowed =
-			!studentOnly &&
 			membership?.active === true &&
 			(membership.role === "breinhap.admin" || SELF_SERVICE_ROLES.includes(membership.role));
 		req.managementSession = {
@@ -124,7 +120,7 @@ export function createIdentity({
 			// breinhap#156: which words and menu the studio pages show; access is decided elsewhere
 			role: allowed ? membership.role : null,
 		};
-		req.managementSession.canRequest = !allowed && !studentOnly;
+		req.managementSession.canRequest = !allowed;
 		// breinhap#132: administrators see how many role requests wait, in the navigation of every page
 		// A failing count only hides the badge; it never fails the session check or the page.
 		if (req.managementSession.admin) req.managementSession.waiting = await store.roleRequests().then((list) => list.length, () => 0);
@@ -134,7 +130,6 @@ export function createIdentity({
 			...value,
 			membership,
 			allowed,
-			studentOnly,
 			admin: req.managementSession.admin,
 		};
 	}
@@ -235,7 +230,6 @@ export function createIdentity({
 		const value = await current(req);
 		if (!value) return { anonymous: true };
 		if (value.allowed) return { allowed: true };
-		if (value.studentOnly) return { student: true };
 		if (req.method !== "POST")
 			return { pending: await store.roleRequest(value.saved.sub), rejected: await store.rejectedRequest(value.saved.sub) };
 		const form = await readForm(req, 8192);
@@ -296,7 +290,6 @@ export function createIdentity({
 				tr("Deze uitnodiging is niet voor dit account of is verlopen."),
 			);
 		const data = invitation.data;
-		if (value.studentOnly) return message(403, tr("Een leerlingaccount kan geen beheertoegang krijgen."));
 		const inviter = await store.membership(data.inviter);
 		if (!inviter?.active || inviter.role !== "breinhap.admin" || inviter.version !== data.inviterVersion || !(await accounts.isActive(data.inviter)))
 			return message(403, tr("Deze uitnodiging is ingetrokken."));
@@ -423,9 +416,8 @@ export function createIdentity({
 		audit,
 		ready: () => store.ready(),
 		readInvitation: (req) => readCookie(req, INVITE),
-		// breinhap#135: the student sign-in on breinhap.com/p, with codes from the same accounts
-		studentAuth: studentSignIn ? accounts.students : undefined,
-		isStudent,
+		// whether students may start with their code on breinhap.com/p
+		studentSignIn,
 		stillActive: (sub) => accounts.isActive(sub),
 		now,
 		version,

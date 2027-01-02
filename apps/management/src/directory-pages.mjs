@@ -1,6 +1,6 @@
 import { tr, ui, uiLocale, formatLocale } from "./workspace-i18n.mjs";
 import { DirectoryError, GRANTABLE, SCHOOL_YEARS } from "./directory.mjs";
-import { displayCode } from "./learner-accounts.mjs";
+import { displayCode } from "./learner-codes.mjs";
 import { SELF_SERVICE_ROLES } from "./store.mjs";
 const ROLE_NAME = { "breinhap.parent": "ouder", "breinhap.tutor": "begeleider", "breinhap.teacher": "leerkracht", "breinhap.admin": "beheerder" };
 
@@ -34,8 +34,6 @@ export const DIRECTORY_ERRORS = () => Object.freeze({
 	role_mismatch:
 		tr("Deze rol past niet bij deze koppeling: een ouder koppel je aan een leerling, een leerkracht aan een groep, een begeleider aan beide."),
 	exists: tr("Deze koppeling of dit recht bestaat al."),
-	// breinhap#134: link codes
-	linked: tr("Deze leerling is al gekoppeld aan een account. Verbreek eerst de koppeling."),
 });
 
 const csrfField = (csrf) => ui`<input type="hidden" name="csrf" value="${esc(csrf)}">`;
@@ -44,49 +42,48 @@ export const button = (path, fields, label, csrf) =>
 		.map(([name, value]) => ui`<input type="hidden" name="${name}" value="${esc(value)}">`)
 		.join("")}${csrfField(csrf)}<button>${label}</button></form>`;
 
-// breinhap#134: the link between a learner profile and a student account, per learner
-const CODE_TTL_DAYS = 14;
 const day = (value) =>
 	value ? new Date(value).toLocaleDateString(formatLocale(), { timeZone: "Europe/Brussels" }) : "";
 
-/** The one line a learner shows in the lists: not linked, a code waiting, or linked since a date. */
-export const linkState = (state) =>
-	state?.linkedAt
-		? { label: tr`Gekoppeld sinds ${day(state.linkedAt)}`, linked: true }
-		: state?.codeExpiresAt
-			? { label: tr`Code wacht tot ${day(state.codeExpiresAt)}`, waiting: true }
-			: { label: tr("Niet gekoppeld") };
+/** A learner's code (breinhap#156): the one line in the lists, and the buttons that fit under `path`. */
+export function learnerCode(state, learner, path, csrf) {
+	const fields = { learner: learner.id };
+	return state?.since
+		? {
+				label: tr`Code sinds ${day(state.since)}`,
+				forms: button(path, fields, tr("Nieuwe code"), csrf) + button(`${path}/stoppen`, fields, tr("Code stoppen"), csrf),
+			}
+		: { label: tr("Nog geen code"), forms: button(path, fields, tr("Code maken"), csrf) };
+}
+export const codeHelp = () =>
+	tr("Met een code start een leerling op breinhap.com, zonder account of e-mailadres. De code blijft werken tot je een nieuwe maakt of hem stopt. De voortgang blijft dan bewaard.");
 
 /** What the pages show when the learner's row is not in the state list (never happens for admins). */
 const noState = [];
 
-/**
- * breinhap#134: the page after a code is made. The code is shown once — it lives only as a hash in
- * the database — so this page says to note it now. The printable sentence is what the adult hands
- * to the student.
- */
-export function linkCodePage(learnerName, created, back, { open = true } = {}) {
+/** The page after a code is made. The code is shown once, with the steps the adult hands to the student. */
+export function learnerCodePage(created, back, { open = true } = {}) {
 	const grouped = displayCode(created.code);
-	const code = `<strong>${grouped}</strong>`;
-	return ui`Koppelcode voor <strong>${esc(learnerName)}</strong>.</p>${open ? "" : closedNotice()}
-<p><label>Koppelcode <input readonly value="${grouped}" aria-label="${tr("Koppelcode")}"></label></p>
-<p>Deze code is ${CODE_TTL_DAYS} dagen geldig (tot ${day(created.expiresAt)}) en werkt maar één keer. Ze staat nergens opgeslagen: noteer haar nu.</p>
-<h2>Zo begint de leerling</h2>
-<ol><li>${tr("Ga naar breinhap.com en kies Leerling aanmelden.")}</li><li>${tr("Vul je e-mailadres in. Typ daarna de code van 6 cijfers uit je mailbox.")}</li><li>${tr("Typ deze koppelcode: {0}. Dat doe je maar één keer.", code)}</li><li>${tr("Kies een opdracht bij Mijn opdrachten en druk op Starten.")}</li></ol>
+	return `${tr("Code voor {0}", `<strong>${esc(created.learnerName)}</strong>`)}</p>${open ? "" : closedNotice()}
+<p><label>${tr("Code")} <input readonly value="${grouped}"></label></p>
+<p>${tr("Noteer de code nu: je ziet hem maar één keer. Hij blijft werken, ook op een ander toestel. Kwijt? Maak dan een nieuwe.")}</p>
+<p>${tr("Geef de code alleen aan deze leerling. Wie hem heeft, kan de missies en de antwoorden van de leerling openen.")}</p>
+<h2>${tr("Zo begint de leerling")}</h2>
+<ol><li>${tr("Ga naar breinhap.com en kies Leerling aanmelden.")}</li><li>${tr("Typ deze code: {0}", `<strong class="one-line">${grouped}</strong>`)}</li><li>${tr("Kies een opdracht bij Mijn opdrachten en druk op Starten.")}</li></ol>
 <p><a href="${back}">${tr("Terug naar de leerlingen")}</a>`;
 }
 
 const closedNotice = () => `<p class="notice" role="note">${tr("Leerlingen kunnen zich nog niet aanmelden op breinhap.com. Je kunt missies al klaarzetten; ze verschijnen zodra dat opengaat.")}</p>`;
 
 /**
- * Asked before every link code (breinhap#156): student accounts are for 13 and older. The answer is a condition
- * for making the code and is not stored; the profile keeps only a name and a school year.
+ * Asked before every code (breinhap#156): students start from 13. The answer is a condition for making the code
+ * and is not stored; the profile keeps only a name and a school year.
  */
-export function linkCodeAskPage(learner, { action, csrf, back, open = true, error = false }) {
-	return `${tr("Met een koppelcode koppelt {0} een eigen account op breinhap.com aan dit profiel. Daarvoor is een eigen e-mailadres nodig.", `<strong>${esc(learner.displayName)}</strong>`)}</p>${open ? "" : closedNotice()}
+export function learnerCodeAskPage(learner, { action, csrf, back, open = true, error = false }) {
+	return `${tr("Met een code start {0} op breinhap.com. Een account of e-mailadres is niet nodig.", `<strong>${esc(learner.displayName)}</strong>`)}</p>${open ? "" : closedNotice()}
 <p>${tr("Dat kan vanaf 13 jaar. Voor jongere leerlingen kan het nog niet. Breinhap bewaart je antwoord niet.")}</p>
-<p>${tr("Je ziet later of een missie begonnen of klaar is, niet de antwoorden.")}</p>${error ? `<p class="error" role="alert">${tr("Vink eerst aan dat de leerling 13 jaar of ouder is.")}</p>` : ""}
-<form method="post" action="${esc(action)}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="learner" value="${esc(learner.id)}"><input type="hidden" name="gevraagd" value="1"><label class="option"><input type="checkbox" name="leeftijd" value="1" required> ${tr("{0} is 13 jaar of ouder", esc(learner.displayName))}</label><button>${tr("Koppelcode maken")}</button></form>
+<p>${tr("Had de leerling al een code? Dan werkt die niet meer zodra je een nieuwe maakt, ook als iemand anders hem maakte.")}</p>${error ? `<p class="error" role="alert">${tr("Vink eerst aan dat de leerling 13 jaar of ouder is.")}</p>` : ""}
+<form method="post" action="${esc(action)}"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="learner" value="${esc(learner.id)}"><input type="hidden" name="gevraagd" value="1"><label class="option"><input type="checkbox" name="leeftijd" value="1" required> ${tr("{0} is 13 jaar of ouder", esc(learner.displayName))}</label><button>${tr("Code maken")}</button></form>
 <p><a href="${back}">${tr("Terug naar de leerlingen")}</a>`;
 }
 
@@ -116,20 +113,14 @@ export function adminDirectoryPage(view, csrf, members = [], linkStates = noStat
 		),
 		...view.groups.map((g) => ui`<option value="group:${esc(g.id)}">Groep: ${esc(g.name)}</option>`),
 	].join("");
-	// breinhap#134: per learner, whether a student account is linked or a code is waiting
+	// per learner, whether a code works
 	const states = new Map(linkStates.map((s) => [s.learnerId, s]));
 
 	const learners = view.learners.length
 		? ui`<ul class="requests">${view.learners
 				.map((l) => {
-					const state = linkState(states.get(l.id));
-					return ui`<li><p><strong>${esc(l.displayName)}</strong> · ${YEAR(l.schoolYear)} · ${state.label}</p>${
-						state.linked
-							? button("/beheer/leerlingen/koppeling/verbreken", { learner: l.id }, tr("Koppeling verbreken"), csrf)
-							: state.waiting
-								? `${button("/beheer/leerlingen/koppelcode", { learner: l.id }, tr("Nieuwe code"), csrf)}${button("/beheer/leerlingen/koppelcode/intrekken", { learner: l.id }, tr("Intrekken"), csrf)}`
-								: button("/beheer/leerlingen/koppelcode", { learner: l.id }, tr("Koppelcode maken"), csrf)
-					}${button("/beheer/leerlingen/archiveren", { learner: l.id }, tr("Archiveren"), csrf)}</li>`;
+					const code = learnerCode(states.get(l.id), l, "/beheer/leerlingen/code", csrf);
+					return ui`<li><p><strong>${esc(l.displayName)}</strong> · ${YEAR(l.schoolYear)} · ${code.label}</p>${code.forms}${button("/beheer/leerlingen/archiveren", { learner: l.id }, tr("Archiveren"), csrf)}</li>`;
 				})
 				.join("")}</ul>`
 		: ui`<p>Nog geen leerlingen.</p>`;
@@ -180,7 +171,7 @@ export function adminDirectoryPage(view, csrf, members = [], linkStates = noStat
 		: ui`<p>Nog geen extra rechten.</p>`;
 
 	return ui`Een leerlingprofiel bevat alleen een voornaam of bijnaam en het jaar. Vul nooit een diagnose of andere gevoelige gegevens in.</p>
-<p>Een leerling heeft nog geen eigen account. Met een <strong>koppelcode</strong> koppelt de leerling zelf zijn account (aangemaakt op breinhap.com) aan zijn profiel: hij ziet dan de opdrachten die aan hem zijn toegewezen. Je geeft de code één keer door, ze werkt 14 dagen en maar één keer.</p>
+<p>${codeHelp()}</p>
 <h2>Leerlingen</h2>${learners}
 <form method="post" action="/beheer/leerlingen/nieuw"><label>Voornaam of bijnaam <input name="displayName" required maxlength="40"></label><label>Jaar <select name="schoolYear">${years}</select></label>${csrfField(csrf)}<button>Leerling toevoegen</button></form>
 <h2>Groepen</h2>${groups}
@@ -191,25 +182,19 @@ ${!targets ? ui`<p>Maak eerst een leerling of groep.</p>` : !adults.length ? ui`
 ${adults.length ? "" : ui`<p>Er zijn nog geen leden om een recht aan te geven.</p>`}<form method="post" action="/beheer/rechten/toekennen"${adults.length ? "" : " hidden"}>${peopleSelect(tr("Wie"))}<label>Recht <select name="capability">${GRANTABLE.map((c) => ui`<option value="${c}">${tr(CAPABILITY[c])}</option>`).join("")}</select></label>${csrfField(csrf)}<button>Recht toekennen</button></form><p><a href="/beheer">Terug naar Toegang beheren</a>`;
 }
 
-/** The adult's own page: only what the directory lets them see, with a code per own learner (breinhap#134). */
+/** The adult's own page: only what the directory lets them see, with a code per own learner. */
 export function learnersPage(learners, groups, csrf, linkStates = noState) {
 	const states = new Map(linkStates.map((s) => [s.learnerId, s]));
 	const list = learners.length
 		? ui`<ul>${learners.map((l) => {
-				const state = linkState(states.get(l.id));
-				return ui`<li><p>${esc(l.displayName)} · ${YEAR(l.schoolYear)} · ${state.label}</p>${
-					state.linked
-						? ""
-						: state.waiting
-							? `${button("/leerlingen/koppelcode", { learner: l.id }, tr("Nieuwe code"), csrf)}${button("/leerlingen/koppelcode/intrekken", { learner: l.id }, tr("Intrekken"), csrf)}`
-							: button("/leerlingen/koppelcode", { learner: l.id }, tr("Koppelcode maken"), csrf)
-				}</li>`;
+				const code = learnerCode(states.get(l.id), l, "/leerlingen/code", csrf);
+				return ui`<li><p>${esc(l.displayName)} · ${YEAR(l.schoolYear)} · ${code.label}</p>${code.forms}</li>`;
 			}).join("")}</ul>`
 		: ui`<p>Er zijn nog geen leerlingen aan jou gekoppeld. Een beheerder van Breinhap koppelt je aan je leerlingen of groepen.</p>`;
 	const groupList = groups.length
 		? ui`<h2>Mijn groepen</h2><ul>${groups.map((g) => ui`<li>${esc(g.name)} · ${g.size} leerling(en)</li>`).join("")}</ul>`
 		: "";
-	return ui`Hier zie je alleen de leerlingen die aan jou gekoppeld zijn.</p><p>Met een koppelcode koppelt een leerling zijn eigen account (op breinhap.com) aan zijn profiel; daarna ziet hij de opdrachten die jij aan hem toewijst. Je geeft de code één keer door, ze werkt 14 dagen en maar één keer.</p><h2>Mijn leerlingen</h2>${list}${groupList}<p>`;
+	return ui`Hier zie je alleen de leerlingen die aan jou gekoppeld zijn.</p><p>${codeHelp()}</p><h2>Mijn leerlingen</h2>${list}${groupList}<p>`;
 }
 
 const one = (form, name) => {

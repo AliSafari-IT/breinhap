@@ -1,14 +1,14 @@
 // breinhap#37: the release gate for the student (breinhap.com/p) and management (management.breinhap.com)
 // applications, against a real Redis and a real Postgres over the real HTTP server. One workspace serves
-// both: adults and students both have an account of Breinhap itself (faked in memory),
-// each with their own session. The suite covers
+// both: adults have an account of Breinhap itself (faked in memory),
+// students start with a code from an adult; each has their own session. The suite covers
 //   1. the permission matrix: the management and student routes (each page, and each kind of form
 //      post) × every kind of caller, on both Hosts, plus direct access with other Hosts and targets;
 //   2. revoked roles and scoped relationships ending access on the next request;
 //   3. the whole life of homework: rejected and clean uploads, a failed and a retried extraction, an
-//      import, review, publishing, assigning, a link code, the student's mission, done / not done, and
+//      import, review, publishing, assigning, a code, the student's mission, done / not done, and
 //      a withdrawn publication;
-//   4. backup and restore of the new tables (learner_accounts, learner_link_codes, assignment_progress)
+//   4. backup and restore of the new tables (learner_codes, assignment_progress)
 //      with pg_dump / pg_restore, and the restored database serving the same student on a new server;
 //   5. a real browser, keyboard only and JavaScript off, at 320, 390 and 1280 px.
 // What only operators or the owner can do (DNS, TLS, the live Caddy reload, legal, the pilot) is not
@@ -34,7 +34,7 @@ import { ExtractFailed } from "../src/extract/limits.mjs";
 import { ExtractionStore } from "../src/extract/store.mjs";
 import { createIdentity, ORIGIN } from "../src/identity.mjs";
 import { TEMPLATE } from "../src/imports/routes.mjs";
-import { LearnerAccounts } from "../src/learner-accounts.mjs";
+import { LearnerCodes } from "../src/learner-codes.mjs";
 import { toValues } from "../src/library.mjs";
 import { ProgressStore } from "../src/progress.mjs";
 import { PublishingStore } from "../src/publishing.mjs";
@@ -94,13 +94,7 @@ class FakeScanner {
 	}
 }
 
-/** Breinhap's accounts, faked in memory. */
-function fakePeople(now) {
-	const accounts = new Map();
-	return Object.assign(fakeAccounts({ now, accounts }), { subOf: (email) => accounts.get(email) });
-}
-
-/** The adults of the pilot workspace, by subject: their membership role (the student has none). */
+/** The adults of the pilot workspace, by subject: their membership role (a student has no account). */
 const ADULTS = { admin: "breinhap.admin", teacher: "breinhap.teacher", parent: "breinhap.parent", tutor: "breinhap.tutor", revoked: "breinhap.teacher" };
 
 /**
@@ -111,17 +105,13 @@ const ADULTS = { admin: "breinhap.admin", teacher: "breinhap.teacher", parent: "
 async function gate({ db = pool, store: existing, people: known, extractRun } = {}) {
 	const clock = { time: Date.now() };
 	const now = () => clock.time;
-	const people = known ?? fakePeople(now);
+	const people = known ?? fakeAccounts({ now });
 	const store = existing ?? (await makeStore(now));
 	if (!existing) for (const [sub, role] of Object.entries(ADULTS)) await member(store, sub, role);
-	const identity = createIdentity({ store, accounts: people, isStudent: async (sub) => sub === "pupil", studentSignIn: true, now, version: "9.9.9" });
+	const identity = createIdentity({ store, accounts: people, studentSignIn: true, now, version: "9.9.9" });
 	const directory = await new Directory({ pool: db, workspace: store.workspace }).ready();
 	const membership = (sub) => store.membership(sub);
-	const learnerAccounts = new LearnerAccounts({
-		directory,
-		membership,
-		budget: (kind, limit, seconds, requester) => store.budget(kind, limit, seconds, requester),
-	});
+	const learnerCodes = new LearnerCodes({ directory, tag: store.tag.bind(store), clock: now });
 	const assignments = new AssignmentStore({ directory, membership, clock: now });
 	const content = new ContentStore({ directory });
 	const publishing = new PublishingStore({ content });
@@ -129,13 +119,13 @@ async function gate({ db = pool, store: existing, people: known, extractRun } = 
 	const storage = new MemoryStorage();
 	const uploads = new UploadStore({ directory, storage, scanner: new FakeScanner(), linkSecret: "s".repeat(40), now });
 	const extractions = new ExtractionStore({ uploads, leaseSeconds: 1, ...(extractRun ? { run: extractRun } : {}) });
-	const server = createManagementServer({ identity, directory, content, publishing, assignments, learnerAccounts, progress, uploads, extractions });
+	const server = createManagementServer({ identity, directory, content, publishing, assignments, learnerCodes, progress, uploads, extractions });
 	servers.push(server);
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const port = server.address().port;
 
 	const internal = (cookie) => Object.assign(Readable.from([""]), { method: "GET", headers: { cookie, origin: ORIGIN } });
-	/** An adult (or a student account) through the management OIDC flow: its cookie and CSRF token. */
+	/** An adult through the management OIDC flow: its cookie and CSRF token. */
 	async function login(sub) {
 		const cookie = people.login(sub);
 		const probe = internal(cookie);
@@ -175,7 +165,7 @@ async function gate({ db = pool, store: existing, people: known, extractRun } = 
 		get: (path, options = {}) => call(path, { cookie: who.cookie, ...options }),
 		post: (path, form = {}, options = {}) => call(path, { method: "POST", cookie: who.cookie, form: { csrf: who.csrf, ...form }, ...options }),
 	});
-	/** A student's browser on breinhap.com/p: a cookie jar, sign-in with the e-mailed code. */
+	/** A student's browser on breinhap.com/p: a cookie jar, sign-in with the code from an adult. */
 	function student() {
 		const jar = new Map();
 		const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
@@ -196,25 +186,16 @@ async function gate({ db = pool, store: existing, people: known, extractRun } = 
 			cookie,
 			get,
 			post,
-			async signIn(email) {
+			async signIn(code) {
 				const start = await get("/p/aanmelden");
-				const sent = await post("/p/aanmelden", { csrf: csrfOf(start.body), email });
-				assert.equal(sent.status, 303, sent.body);
-				const page = await get("/p/aanmelden/code");
-				const done = await post("/p/aanmelden/code", { csrf: csrfOf(page.body), code: people.codeFor(email) });
+				const done = await post("/p/aanmelden", { csrf: csrfOf(start.body), code });
 				assert.equal(done.status, 303, done.body);
-				return done;
-			},
-			async link(code) {
-				const page = await get("/p/koppelen");
-				const linked = await post("/p/koppelen", { csrf: csrfOf(page.body), code });
-				assert.equal(linked.status, 303, linked.body);
-				assert.equal(linked.location, "/p/mijn");
+				assert.equal(done.location, "/p/mijn");
 			},
 		};
 		return b;
 	}
-	return { clock, store, people, identity, directory, learnerAccounts, assignments, content, publishing, progress, storage, uploads, extractions, server, call, login, adult, student };
+	return { clock, store, people, identity, directory, learnerCodes, assignments, content, publishing, progress, storage, uploads, extractions, server, call, login, adult, student };
 }
 
 const csrfOf = (html) => /name="csrf" value="([^"]+)"/.exec(html)?.[1];
@@ -289,7 +270,6 @@ function outcome(res) {
 		if (/^\/login|^\/auth\/start/.test(to)) return "login";
 		if (/^\/registreren/.test(to)) return "register";
 		if (/^\/p\/aanmelden/.test(to)) return "student-login";
-		if (/^\/p\/koppelen/.test(to)) return "link-first";
 		return "ok";
 	}
 	if (res.status === 403) return "denied";
@@ -322,118 +302,117 @@ async function matrixWorld() {
 	const callers = { anonymous: g.adult({ cookie: "", csrf: "" }) };
 	for (const sub of Object.keys(ADULTS)) callers[sub] = g.adult(await g.login(sub));
 	await g.store.revokeMember("revoked");
-	callers.pupil = g.adult(await g.login("pupil")); // a student account on the management sign-in
 	callers.outsider = g.adult(await g.login("outsider")); // signed in, no role
 
-	// students on breinhap.com: Lina linked, Noor linked to the learner outside every adult's scope, one not linked yet
+	// students on breinhap.com: Lina, Noor outside every adult's scope, and one whose code was stopped after signing in
+	const code = async (learner) => (await g.learnerCodes.create(adminPrincipal, learner)).code;
 	const linaBrowser = g.student();
-	await linaBrowser.signIn("lina@school.example");
-	await linaBrowser.link((await g.learnerAccounts.createCode(adminPrincipal, lina)).code);
+	await linaBrowser.signIn(await code(lina));
 	const noorBrowser = g.student();
-	await noorBrowser.signIn("noor@school.example");
-	await noorBrowser.link((await g.learnerAccounts.createCode(adminPrincipal, noor)).code);
-	const newBrowser = g.student();
-	await newBrowser.signIn("nieuw@school.example");
+	await noorBrowser.signIn(await code(noor));
+	const former = await g.directory.createLearner(adminPrincipal, { displayName: "Oud", schoolYear: 3 });
+	const stoppedBrowser = g.student();
+	await stoppedBrowser.signIn(await code(former));
+	await g.learnerCodes.stop(adminPrincipal, former);
 	// the student session cookie, sent by hand to management: a direct API call, never a browser
 	callers.studentCookie = g.adult({ cookie: linaBrowser.cookie(), csrf: "" });
-	return { g, lina, noor, group, teacherLink, pub, assignment, callers, students: { anonymous: g.student(), unlinked: newBrowser, lina: linaBrowser, noor: noorBrowser } };
+	return { g, lina, noor, group, teacherLink, pub, assignment, callers, students: { anonymous: g.student(), stopped: stoppedBrowser, lina: linaBrowser, noor: noorBrowser } };
 }
 
 const NOBODY = "00000000-0000-4000-8000-000000000000";
 // Columns of the management matrix, in order. `revoked` is a teacher whose membership an administrator
-// revoked after sign-in; `pupil` is an account linked to a learner profile; `outsider` has an
+// revoked after sign-in; `outsider` has an
 // account and no role; `studentCookie` is the breinhap.com student session sent to
 // management by hand.
-const ADULT_COLUMNS = ["anonymous", "admin", "teacher", "parent", "tutor", "revoked", "pupil", "outsider", "studentCookie"];
+const ADULT_COLUMNS = ["anonymous", "admin", "teacher", "parent", "tutor", "revoked", "outsider", "studentCookie"];
 // Outcomes: ok = the route served the caller (it may still judge the input: 400/409/422), login /
 // register = sent to sign in or to request access, denied = 403, missing = 404 (unknown here or not in
 // scope), method = 405. Every cell is a decision; a change in any cell fails this test.
 const MANAGEMENT_MATRIX = [
-	// route                                                 anon     admin     teacher   parent    tutor     revoked    pupil     outsider   studentCookie
-	["GET /",                                               "login",  "ok",     "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["GET /leerlingen",                                     "login",  "ok",     "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
+	// route                                                 anon     admin     teacher   parent    tutor     revoked    outsider   studentCookie
+	["GET /",                                               "login",  "ok",     "ok",     "ok",     "ok",     "register", "register", "login"],
+	["GET /leerlingen",                                     "login",  "ok",     "ok",     "ok",     "ok",     "register", "register", "login"],
 	// the read-aloud voice of the account (breinhap#125): any signed-in account, nothing of the workspace
-	["GET /instellingen",                                   "login",  "ok",     "ok",     "ok",     "ok",     "ok",       "ok",     "ok",       "login"],
-	["GET /registreren",                                    "ok",     "ok",     "ok",     "ok",     "ok",     "ok",       "denied", "ok",       "ok"],
-	["GET /beheer",                                         "login",  "ok",     "denied", "denied", "denied", "denied",   "denied", "denied",   "login"],
-	["GET /beheer/leerlingen",                              "login",  "ok",     "denied", "denied", "denied", "denied",   "denied", "denied",   "login"],
+	["GET /instellingen",                                   "login",  "ok",     "ok",     "ok",     "ok",     "ok",       "ok",       "login"],
+	["GET /registreren",                                    "ok",     "ok",     "ok",     "ok",     "ok",     "ok",       "ok",       "ok"],
+	["GET /beheer",                                         "login",  "ok",     "denied", "denied", "denied", "denied",   "denied",   "login"],
+	["GET /beheer/leerlingen",                              "login",  "ok",     "denied", "denied", "denied", "denied",   "denied",   "login"],
 	// the library is for authors: an administrator manages people, not content
-	["GET /bibliotheek",                                    "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["GET /bibliotheek/nieuw",                              "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["GET /bibliotheek/eigen-concept",                      "login",  "denied", "ok",     "missing","missing","register", "denied", "register", "login"],
-	["GET /bibliotheek/eigen-concept/voorbeeld",            "login",  "denied", "ok",     "missing","missing","register", "denied", "register", "login"],
-	["GET /bibliotheek/bestanden",                          "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["GET /bibliotheek/importeren",                         "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["GET /bibliotheek/uittreksels",                        "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
+	["GET /bibliotheek",                                    "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
+	["GET /bibliotheek/nieuw",                              "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
+	["GET /bibliotheek/eigen-concept",                      "login",  "denied", "ok",     "missing","missing","register", "register", "login"],
+	["GET /bibliotheek/eigen-concept/voorbeeld",            "login",  "denied", "ok",     "missing","missing","register", "register", "login"],
+	["GET /bibliotheek/bestanden",                          "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
+	["GET /bibliotheek/importeren",                         "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
+	["GET /bibliotheek/uittreksels",                        "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
 	// review and publishing need the explicit grant: the parent reviews, the teacher publishes
-	["GET /bibliotheek/nakijken",                           "login",  "denied", "denied", "ok",     "denied", "register", "denied", "register", "login"],
-	["GET /bibliotheek/publicaties",                        "login",  "denied", "ok",     "denied", "denied", "register", "denied", "register", "login"],
-	["GET /bibliotheek/openbaar",                           "login",  "ok",     "denied", "denied", "denied", "register", "denied", "register", "login"],
+	["GET /bibliotheek/nakijken",                           "login",  "denied", "denied", "ok",     "denied", "register", "register", "login"],
+	["GET /bibliotheek/publicaties",                        "login",  "denied", "ok",     "denied", "denied", "register", "register", "login"],
+	["GET /bibliotheek/openbaar",                           "login",  "ok",     "denied", "denied", "denied", "register", "register", "login"],
 	// assigners get the form, the administrator the counts-only overview (breinhap#137)
-	["GET /bibliotheek/toewijzen",                          "login",  "ok",     "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["GET /bibliotheek/toewijzen/{assignment}",             "login",  "method", "method", "method", "method", "register", "denied", "register", "login"],
-	["GET /bibliotheek/packs",                              "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
+	["GET /bibliotheek/toewijzen",                          "login",  "ok",     "ok",     "ok",     "ok",     "register", "register", "login"],
+	["GET /bibliotheek/toewijzen/{assignment}",             "login",  "method", "method", "method", "method", "register", "register", "login"],
+	["GET /bibliotheek/packs",                              "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
 	// breinhap#156: the studio is one set of pages for the three roles; an administrator gives no work
-	["GET /geven",                                          "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["GET /geven/voor?publicatie={nobody}",                 "login",  "denied", "missing","missing","missing","register", "denied", "register", "login"],
-	["GET /maken",                                          "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["GET /maken/{nobody}/begin",                           "login",  "denied", "missing","missing","missing","register", "denied", "register", "login"],
-	["GET /voortgang",                                      "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["POST /geven",                                         "login",  "denied", "missing","missing","missing","register", "denied", "register", "login"],
-	["POST /maken/{nobody}/weggooien",                      "login",  "denied", "missing","missing","missing","register", "denied", "register", "login"],
-	["GET /healthz",                                        "ok",     "ok",     "ok",     "ok",     "ok",     "ok",       "ok",     "ok",       "ok"],
-	["GET /readyz",                                         "ok",     "ok",     "ok",     "ok",     "ok",     "ok",       "ok",     "ok",       "ok"],
-	["GET /.well-known/asafarim-app.json",                  "ok",     "ok",     "ok",     "ok",     "ok",     "ok",       "ok",     "ok",       "ok"],
+	["GET /geven",                                          "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
+	["GET /geven/voor?publicatie={nobody}",                 "login",  "denied", "missing","missing","missing","register", "register", "login"],
+	["GET /maken",                                          "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
+	["GET /maken/{nobody}/begin",                           "login",  "denied", "missing","missing","missing","register", "register", "login"],
+	["GET /voortgang",                                      "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
+	["POST /geven",                                         "login",  "denied", "missing","missing","missing","register", "register", "login"],
+	["POST /maken/{nobody}/weggooien",                      "login",  "denied", "missing","missing","missing","register", "register", "login"],
+	["GET /healthz",                                        "ok",     "ok",     "ok",     "ok",     "ok",     "ok",       "ok",       "ok"],
+	["GET /readyz",                                         "ok",     "ok",     "ok",     "ok",     "ok",     "ok",       "ok",       "ok"],
+	["GET /.well-known/asafarim-app.json",                  "ok",     "ok",     "ok",     "ok",     "ok",     "ok",       "ok",       "ok"],
 	// the student paths do not exist on the management Host, whoever asks
-	["GET /p/mijn",                                         "missing","missing","missing","missing","missing","missing",  "missing","missing",  "missing"],
-	["GET /p/mijn/gegevens",                                "missing","missing","missing","missing","missing","missing",  "missing","missing",  "missing"],
-	["POST /bibliotheek/nieuw",                             "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["POST /bibliotheek/eigen-concept/vastleggen",          "login",  "denied", "ok",     "missing","missing","register", "denied", "register", "login"],
-	["POST /bibliotheek/nakijken/bestaat-niet/1",           "login",  "denied", "denied", "missing","denied", "register", "denied", "register", "login"],
-	["POST /bibliotheek/publicaties/bestaat-niet/intrekken","login",  "denied", "missing","denied", "denied", "register", "denied", "register", "login"],
-	["POST /bibliotheek/toewijzen",                         "login",  "denied", "ok",     "ok",     "ok",     "register", "denied", "register", "login"],
-	["POST /bibliotheek/toewijzen/{nobody}/intrekken",      "login",  "denied", "missing","missing","missing","register", "denied", "register", "login"],
-	["POST /bibliotheek/openbaar/{nobody}/toevoegen",       "login",  "missing","denied", "denied", "denied", "register", "denied", "register", "login"],
-	["POST /beheer/leerlingen/nieuw",                       "login",  "ok",     "denied", "denied", "denied", "denied",   "denied", "denied",   "login"],
-	["POST /beheer/uitnodigen",                             "login",  "ok",     "denied", "denied", "denied", "denied",   "denied", "denied",   "login"],
-	["POST /beheer/rechten/toekennen",                      "login",  "ok",     "denied", "denied", "denied", "denied",   "denied", "denied",   "login"],
-	["POST /beheer/leerlingen/koppelcode",                  "login",  "missing","denied", "denied", "denied", "denied",   "denied", "denied",   "login"],
-	// a linked adult makes link codes for their own learners only: an unknown learner is not found
-	["POST /leerlingen/koppelcode",                         "login",  "missing","missing","missing","missing","denied",   "denied", "denied",   "login"],
+	["GET /p/mijn",                                         "missing","missing","missing","missing","missing","missing",  "missing",  "missing"],
+	["GET /p/mijn/gegevens",                                "missing","missing","missing","missing","missing","missing",  "missing",  "missing"],
+	["POST /bibliotheek/nieuw",                             "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
+	["POST /bibliotheek/eigen-concept/vastleggen",          "login",  "denied", "ok",     "missing","missing","register", "register", "login"],
+	["POST /bibliotheek/nakijken/bestaat-niet/1",           "login",  "denied", "denied", "missing","denied", "register", "register", "login"],
+	["POST /bibliotheek/publicaties/bestaat-niet/intrekken","login",  "denied", "missing","denied", "denied", "register", "register", "login"],
+	["POST /bibliotheek/toewijzen",                         "login",  "denied", "ok",     "ok",     "ok",     "register", "register", "login"],
+	["POST /bibliotheek/toewijzen/{nobody}/intrekken",      "login",  "denied", "missing","missing","missing","register", "register", "login"],
+	["POST /bibliotheek/openbaar/{nobody}/toevoegen",       "login",  "missing","denied", "denied", "denied", "register", "register", "login"],
+	["POST /beheer/leerlingen/nieuw",                       "login",  "ok",     "denied", "denied", "denied", "denied",   "denied",   "login"],
+	["POST /beheer/uitnodigen",                             "login",  "ok",     "denied", "denied", "denied", "denied",   "denied",   "login"],
+	["POST /beheer/rechten/toekennen",                      "login",  "ok",     "denied", "denied", "denied", "denied",   "denied",   "login"],
+	["POST /beheer/leerlingen/code",                  "login",  "missing","denied", "denied", "denied", "denied",   "denied",   "login"],
+	// a linked adult makes codes for their own learners only: an unknown learner is not found
+	["POST /leerlingen/code",                         "login",  "missing","missing","missing","missing","denied",   "denied",   "login"],
 ];
 const FORMS = {
 	"/bibliotheek/eigen-concept/vastleggen": { expectedVersion: "9" },
 	"/bibliotheek/nakijken/bestaat-niet/1": { decision: "approved" },
 	"/bibliotheek/publicaties/bestaat-niet/intrekken": { revision: "1" },
-	"/beheer/leerlingen/koppelcode": { learner: NOBODY },
-	"/leerlingen/koppelcode": { learner: NOBODY },
+	"/beheer/leerlingen/code": { learner: NOBODY },
+	"/leerlingen/code": { learner: NOBODY },
 };
 
-const STUDENT_COLUMNS = ["anonymous", "unlinked", "lina", "noor", "adultCookie"];
-// On breinhap.com: a signed-out visitor goes to sign in, a student without a link to the link-code step,
-// a linked student sees only their own learner's homework, and a management cookie counts for nothing.
-// The management pages do not exist here.
+const STUDENT_COLUMNS = ["anonymous", "stopped", "lina", "noor", "adultCookie"];
+// On breinhap.com: a signed-out visitor goes to sign in, and so does a student whose code was stopped; a student
+// sees only their own learner's homework, and a management cookie counts for nothing. The management pages do not
+// exist here, and neither do the steps of the earlier design with an e-mail address.
 const STUDENT_MATRIX = [
-	// route                                   anon             unlinked       lina       noor       adultCookie
-	["GET /p/aanmelden",                      "ok",            "link-first",  "ok",      "ok",      "ok"],
-	["GET /p/koppelen",                       "student-login", "ok",          "ok",      "ok",      "student-login"],
-	["GET /p/mijn",                           "student-login", "link-first",  "ok",      "ok",      "student-login"],
-	["GET /p/mijn/{assignment}",              "student-login", "link-first",  "ok",      "missing", "student-login"],
-	["GET /p/mijn/{nobody}",                  "student-login", "link-first",  "missing", "missing", "student-login"],
-	["GET /p/mijn/gegevens",                  "student-login", "link-first",  "ok",      "ok",      "student-login"],
-	["GET /p/mijn/gegevens/download",         "student-login", "link-first",  "ok",      "ok",      "student-login"],
-	["GET /p/account-verwijderen",      "student-login", "ok",          "ok",      "ok",      "student-login"],
-	["GET /p/session",                        "ok",            "ok",          "ok",      "ok",      "ok"],
-	["GET /",                                 "missing",       "missing",     "missing", "missing", "missing"],
-	["GET /bibliotheek",                      "missing",       "missing",     "missing", "missing", "missing"],
-	["GET /bibliotheek/toewijzen",            "missing",       "missing",     "missing", "missing", "missing"],
-	["GET /beheer",                           "missing",       "missing",     "missing", "missing", "missing"],
-	["GET /instellingen",                     "missing",       "missing",     "missing", "missing", "missing"],
-	["POST /p/mijn/gegevens/wissen",          "student-login", "link-first",  "ok",      "ok",      "student-login"],
-	["POST /p/mijn/{assignment}",             "student-login", "link-first",  "ok",      "missing", "student-login"],
-	["POST /p/koppelen",                      "student-login", "ok",          "ok",      "ok",      "student-login"],
+	// route                                   anon             stopped          lina       noor       adultCookie
+	["GET /p/mijn",                           "student-login", "student-login", "ok",      "ok",      "student-login"],
+	["GET /p/mijn/{assignment}",              "student-login", "student-login", "ok",      "missing", "student-login"],
+	["GET /p/mijn/{nobody}",                  "student-login", "student-login", "missing", "missing", "student-login"],
+	["GET /p/mijn/gegevens",                  "student-login", "student-login", "ok",      "ok",      "student-login"],
+	["GET /p/mijn/gegevens/download",         "student-login", "student-login", "ok",      "ok",      "student-login"],
+	["GET /p/aanmelden",                      "ok",            "ok",            "ok",      "ok",      "ok"],
+	["GET /p/session",                        "ok",            "ok",            "ok",      "ok",      "ok"],
+	["GET /p/koppelen",                       "missing",       "missing",       "missing", "missing", "missing"],
+	["GET /p/aanmelden/code",                 "missing",       "missing",       "missing", "missing", "missing"],
+	["GET /",                                 "missing",       "missing",       "missing", "missing", "missing"],
+	["GET /bibliotheek",                      "missing",       "missing",       "missing", "missing", "missing"],
+	["GET /bibliotheek/toewijzen",            "missing",       "missing",       "missing", "missing", "missing"],
+	["GET /beheer",                           "missing",       "missing",       "missing", "missing", "missing"],
+	["GET /instellingen",                     "missing",       "missing",       "missing", "missing", "missing"],
+	["POST /p/mijn/gegevens/wissen",          "student-login", "student-login", "ok",      "ok",      "student-login"],
+	["POST /p/mijn/{assignment}",             "student-login", "student-login", "ok",      "missing", "student-login"],
 ];
-const STUDENT_FORMS = { "/p/mijn/{assignment}": { missie: "0", doe: "start" }, "/p/koppelen": { code: "ABCD-EFGH" } };
+const STUDENT_FORMS = { "/p/mijn/{assignment}": { missie: "0", doe: "start" } };
 
 test("the permission matrix on management.breinhap.com: each page and form × every kind of caller", async () => {
 	const w = await matrixWorld();
@@ -477,7 +456,7 @@ test("the permission matrix on breinhap.com: a student reaches only their own le
 				const b = w.students[column];
 				if (method === "GET") res = await b.get(path);
 				else {
-					const token = csrfOf((await b.get("/p/mijn/gegevens")).body) ?? csrfOf((await b.get("/p/koppelen")).body) ?? "";
+					const token = csrfOf((await b.get("/p/mijn/gegevens")).body) ?? "";
 					res = await b.post(path, { csrf: token, ...(STUDENT_FORMS[template] ?? {}) });
 				}
 			}
@@ -588,15 +567,15 @@ test("revoked roles and ended relationships take effect on the next request, on 
 	assert.equal(outcome(await teacher.get("/bibliotheek")), "register");
 	assert.equal(outcome(await teacher.post("/bibliotheek/nieuw", {})), "register");
 
-	// the administrator ends Lina's account link: the next request asks for a link code again
-	assert.equal((await boss.post("/beheer/leerlingen/koppeling/verbreken", { learner: w.lina })).status, 303);
-	assert.equal(outcome(await lina.get("/p/mijn")), "link-first");
-	assert.equal(outcome(await lina.get("/p/mijn/gegevens")), "link-first");
+	// the administrator stops Lina's code: the next request asks for a code again
+	assert.equal((await boss.post("/beheer/leerlingen/code/stoppen", { learner: w.lina })).status, 303);
+	assert.equal(outcome(await lina.get("/p/mijn")), "student-login");
+	assert.equal(outcome(await lina.get("/p/mijn/gegevens")), "student-login");
 
-	// Noor's account is switched off: her student session ends
+	// Noor's profile is archived: her session ends
 	const noor = students.noor;
 	assert.equal((await noor.get("/p/mijn")).status, 200);
-	g.people.revoke(g.people.subOf("noor@school.example"));
+	assert.equal((await boss.post("/beheer/leerlingen/archiveren", { learner: w.noor })).status, 303);
 	assert.equal(outcome(await noor.get("/p/mijn")), "student-login");
 });
 
@@ -720,18 +699,16 @@ test("end to end: upload and import, review, publish, assign, a link code, the s
 	const [{ id: assignmentId }] = (await pool.query("SELECT id FROM content_assignments WHERE workspace_id = $1", [ws])).rows;
 	assert.match((await teacher.get("/bibliotheek/toewijzen")).body, /0 van 2 klaar/);
 
-	// 8. the administrator makes Lina's link code; it is shown once
-	const made = await boss.post("/beheer/leerlingen/koppelcode", { learner: lina, leeftijd: "1" });
+	// 8. the administrator makes Lina's code; it is shown once
+	const made = await boss.post("/beheer/leerlingen/code", { learner: lina, leeftijd: "1" });
 	assert.equal(made.status, 200);
 	assert.doesNotMatch(made.body, /kunnen zich nog niet aanmelden/);
 	const code = /value="([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{2})"/.exec(made.body)?.[1];
 	assert.ok(code);
 
-	// 9. Lina signs in on breinhap.com with her e-mail code, types the link code once and lands on /p/mijn
+	// 9. Lina types the code on breinhap.com and lands on /p/mijn
 	const b = g.student();
-	await b.signIn("lina@school.example");
-	assert.equal(outcome(await b.get("/p/mijn")), "link-first");
-	await b.link(code);
+	await b.signIn(code);
 	const mine = await b.get("/p/mijn");
 	assert.match(mine.body, /Prikkel en reactie/);
 	assert.match(mine.body, /class="badge">Nieuw</);
@@ -747,7 +724,7 @@ test("end to end: upload and import, review, publish, assign, a link code, the s
 	assert.match((await b.get("/p/mijn")).body, /class="badge">Bezig</);
 	assert.match((await teacher.get("/bibliotheek/toewijzen")).body, /Lina: <span class="state pending">bezig sinds /);
 	const phone = g.student();
-	await phone.signIn("lina@school.example");
+	await phone.signIn(code);
 	let screen = await phone.post(path, formFor((await phone.get(path)).body, "verder"));
 	for (let i = 0; i < 6 && !/Missie klaar/.test(screen.body); i++) {
 		const form = formFor(screen.body, "stap");
@@ -793,8 +770,7 @@ function pgTool(tool, target, args, input) {
 	return result.stdout;
 }
 const NEW_TABLES = {
-	learner_accounts: "id",
-	learner_link_codes: "id",
+	learner_codes: "id",
 	assignment_progress: "assignment_id, learner_id, mission_id",
 };
 const snapshotOf = async (p) => {
@@ -813,18 +789,17 @@ test("backup and restore: the new tables survive pg_dump / pg_restore, and the r
 	const parentP = { sub: "parent", role: "breinhap.parent" };
 	await g.directory.link(adminPrincipal, parentP, { learnerId: lina });
 	const assignment = await g.assignments.assign(parentP, { publicationId: pub.id, audienceKind: "learner", audienceId: lina });
-	// Lina is linked and has paused halfway; Noor's link code is made and not used yet
+	// Lina has paused halfway; Noor's code is made and not used yet
 	const b = g.student();
-	await b.signIn("lina@school.example");
-	await b.link((await g.learnerAccounts.createCode(adminPrincipal, lina)).code);
+	const linaCode = (await g.learnerCodes.create(adminPrincipal, lina)).code;
+	await b.signIn(linaCode);
 	const path = `/p/mijn/${assignment.id}`;
 	const warm = await b.post(path, formFor((await b.get(path)).body, "start"));
 	const learn = await b.post(path, formFor(warm.body, "stap"));
 	assert.match((await b.post(path, formFor(learn.body, "pauze"))).body, /Je antwoorden zijn bewaard/);
-	const noorCode = (await g.learnerAccounts.createCode(adminPrincipal, noor)).code;
+	const noorCode = (await g.learnerCodes.create(adminPrincipal, noor)).code;
 	const before = await snapshotOf(source.pool);
-	assert.equal(before.learner_accounts.length, 1);
-	assert.equal(before.learner_link_codes.length, 2);
+	assert.equal(before.learner_codes.length, 2);
 	assert.equal(before.assignment_progress.length, 1);
 	assert.equal(before.assignment_progress[0].state, "started");
 
@@ -838,7 +813,7 @@ test("backup and restore: the new tables survive pg_dump / pg_restore, and the r
 	pgTool("pg_restore", restored, ["--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction"], dump);
 	const migrations = async (p) => (await p.query("SELECT name FROM schema_migrations ORDER BY name")).rows.map((r) => r.name);
 	const applied = await migrations(source.pool);
-	assert.ok(applied.includes("012_assignment_progress.sql"), applied.join());
+	assert.ok(applied.includes("015_learner_codes.sql"), applied.join());
 	await migrate(restored.pool);
 	assert.deepEqual(await migrations(restored.pool), applied);
 	// every row and every column of the new tables, exactly
@@ -847,16 +822,15 @@ test("backup and restore: the new tables survive pg_dump / pg_restore, and the r
 	// a new server on the restored copy (sessions live in Redis and are not part of the backup)
 	const r = await gate({ db: restored.pool, store: g.store, people: g.people });
 	const again = r.student();
-	await again.signIn("lina@school.example");
-	assert.match((await again.get("/p/mijn")).body, /class="badge">Bezig</, "the link and the progress came back");
+	await again.signIn(linaCode);
+	assert.match((await again.get("/p/mijn")).body, /class="badge">Bezig</, "the code and the progress came back");
 	const there = await again.get(path);
 	assert.match(there.body, /Bezig · stap 2 van 4/);
 	const resumed = await again.post(path, formFor(there.body, "verder"));
 	assert.match(resumed.body, /aria-current="step">Leren<\//, "she continues where she paused");
-	// the unused link code still works once, on the restored copy only as on the original
+	// the unused code works too
 	const noorBrowser = r.student();
-	await noorBrowser.signIn("noor@school.example");
-	await noorBrowser.link(noorCode);
+	await noorBrowser.signIn(noorCode);
 	assert.equal((await noorBrowser.get("/p/mijn")).status, 200);
 	// the student's own controls work on restored data: clearing it deletes the restored row
 	const data = await again.get("/p/mijn/gegevens");
@@ -903,12 +877,11 @@ test("browser, keyboard only at 320, 390 and 1280 px: the student's homework and
 		});
 		const [adultName, adultValue] = w.callers.teacher.cookie.split("=");
 		for (const [width, height] of [[320, 640], [390, 800], [1280, 800]]) {
-			// a classmate of Lina's per width, signed in and linked: the group's homework reaches them
+			// a classmate of Lina's per width, signed in: the group's homework reaches them
 			const learnerId = await w.g.directory.createLearner(adminPrincipal, { displayName: `Leerling ${width}`, schoolYear: 3 });
 			await w.g.directory.addToGroup(adminPrincipal, { groupId: w.group, learnerId });
 			const pupil = w.g.student();
-			await pupil.signIn(`leerling${width}@school.example`);
-			await pupil.link((await w.g.learnerAccounts.createCode(adminPrincipal, learnerId)).code);
+			await pupil.signIn((await w.g.learnerCodes.create(adminPrincipal, learnerId)).code);
 			const context = await chrome.newContext({ ignoreHTTPSErrors: true, locale: "nl-BE", viewport: { width, height }, javaScriptEnabled: false, reducedMotion: "reduce" });
 			await context.addCookies([
 				{ name: "__Secure-bh-student", value: pupil.jar.get("__Secure-bh-student"), domain: "breinhap.com", path: "/p", secure: true, httpOnly: true, sameSite: "Lax" },
@@ -951,10 +924,7 @@ test("browser, keyboard only at 320, 390 and 1280 px: the student's homework and
 			await page.goto(`${PUBLIC}/p/mijn/gegevens`);
 			assert.equal(await page.getByRole("main").count(), 1);
 			await fits("/p/mijn/gegevens");
-			await reach("Je account verwijderen");
-			assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "Je account verwijderen");
-			await fits("/p/account-verwijderen");
-			if (process.env.STUDIO_SHOTS) await page.screenshot({ path: `${process.env.STUDIO_SHOTS}/delete-${width}.png`, fullPage: true });
+			if (process.env.STUDIO_SHOTS) await page.screenshot({ path: `${process.env.STUDIO_SHOTS}/data-${width}.png`, fullPage: true });
 
 			// the teacher's overview on management, at the same width
 			await page.goto(`${ORIGIN}/bibliotheek/toewijzen`);

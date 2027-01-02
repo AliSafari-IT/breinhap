@@ -16,7 +16,7 @@ import { createAccounts, createAdmin, mailerFrom, migrateAppAuth, missingSetting
 import { migrate } from "../src/db.mjs";
 import { Directory } from "../src/directory.mjs";
 import { createIdentity, ORIGIN } from "../src/identity.mjs";
-import { LearnerAccounts } from "../src/learner-accounts.mjs";
+import { LearnerCodes } from "../src/learner-codes.mjs";
 import { createManagementServer } from "../src/server.mjs";
 import { makeStore, member } from "./helpers.mjs";
 
@@ -85,12 +85,12 @@ async function world({ studentSignIn = false } = {}) {
 		onSecurityEvent: async (event) => events.push(event.type),
 	});
 	const directory = await new Directory({ pool, workspace: store.workspace }).ready();
-	const learnerAccounts = new LearnerAccounts({ directory, membership: (sub) => store.membership(sub), budget: store.budget.bind(store) });
-	const identity = createIdentity({ accounts, store, isStudent: async (sub) => Boolean(await learnerAccounts.linkedLearner(sub)), studentSignIn, now, version: "9.9.9" });
-	const server = createManagementServer({ identity, directory, learnerAccounts });
+	const learnerCodes = new LearnerCodes({ directory, tag: store.tag.bind(store) });
+	const identity = createIdentity({ accounts, store, studentSignIn, now, version: "9.9.9" });
+	const server = createManagementServer({ identity, directory, learnerCodes });
 	servers.push(server);
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-	return { clock, store, mail, events, accounts, identity, directory, learnerAccounts, server, people: createAdmin(pool, { now }) };
+	return { clock, store, mail, events, accounts, identity, directory, learnerCodes, server, people: createAdmin(pool, { now }) };
 }
 
 /** A browser as the server sees it. Every one has its own client address, as the edge would pass it on. */
@@ -289,32 +289,22 @@ test("the script routes: only the ones the pages use, same origin only, and neve
 	assert.equal(refused, 4, "20 code e-mails per address in ten minutes");
 });
 
-test("students: off unless switched on; then a code, their own session, and no way into management", async () => {
+test("students: off unless switched on; then only a code, no account, and no way into management", async () => {
 	const off = browser(await world(), "breinhap.com");
 	assert.equal((await off.request("/p/aanmelden")).status, 404);
 
 	const w = await world({ studentSignIn: true });
+	const users = async () => (await pool.query("SELECT count(*)::int AS n FROM app_auth_users")).rows[0].n;
+	const before = await users();
+	const boss = { sub: "boss", role: "breinhap.admin" };
+	const { code } = await w.learnerCodes.create(boss, await w.directory.createLearner(boss, { displayName: "Lina", schoolYear: 3 }));
 	const b = browser(w, "breinhap.com");
-	const email = address("lina");
 	const form = await b.request("/p/aanmelden");
 	assert.equal(form.status, 200);
-	assert.equal((await b.post("/p/aanmelden", { csrf: b.csrf(form.body), email })).location, "/p/aanmelden/code");
-	const page = await b.request("/p/aanmelden/code");
-	const done = await b.post("/p/aanmelden/code", { csrf: b.csrf(page.body), code: await w.mail.code(email) });
-	assert.equal(done.location, "/p/koppelen");
-	assert.ok(!done.cookies.some((c) => c.includes("breinhap-code")), "app-auth's own cookies never reach the student");
-	const { rows } = await pool.query("SELECT u.id, (SELECT count(*)::int FROM app_auth_sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL) AS open FROM app_auth_users u WHERE u.email = $1", [email]);
-	assert.equal(rows[0].open, 0, "no management session exists for a student");
+	assert.equal((await b.post("/p/aanmelden", { csrf: b.csrf(form.body), code })).location, "/p/mijn");
+	assert.equal(await users(), before, "no account is made");
 	const student = `__Host-breinhap.sid=${b.jar.get("__Secure-bh-student")}`;
 	assert.equal((await browser(w).request("/", { cookie: student })).location, "/login");
-	await w.people.setDisabled(rows[0].id, true);
-	assert.equal((await b.request("/p/koppelen")).location, "/p/aanmelden");
-	// breinhap#156: deleting the account leaves no address, code, session or name in the log; twice is fine
-	await w.accounts.students.deleteAccount(rows[0].id);
-	await w.accounts.students.deleteAccount(rows[0].id);
-	for (const [table, column, value] of [["users", "id", rows[0].id], ["sessions", "user_id", rows[0].id], ["audit", "user_id", rows[0].id], ["codes", "email", email]])
-		assert.equal((await pool.query(`SELECT count(*)::int AS n FROM app_auth_${table} WHERE ${column} = $1`, [value])).rows[0].n, 0, table);
-	assert.equal(await w.people.isActive(rows[0].id), false);
 });
 
 // ── the account move ────────────────────────────────────────────────────────────────────────────

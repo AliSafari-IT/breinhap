@@ -24,9 +24,9 @@ import { isStudentPath } from "./learner/student.mjs";
  *   GET/HEAD /p/missies (filters vak, jaar)  /p/missies/{object id}
  *   POST     /p/missies/{object id}  (one step of a run; the state travels in the form)
  *
- * breinhap#135 adds the student account pages, served by learner/student.mjs (its own session cookie):
- *   GET/HEAD /p/aanmelden  /p/aanmelden/code  /p/koppelen  /p/mijn
- *   POST     /p/aanmelden  /p/aanmelden/code  /p/koppelen  /p/afmelden
+ * breinhap#135 and breinhap#156 add the student pages, served by learner/student.mjs (its own session cookie):
+ *   GET/HEAD /p/aanmelden (the code from an adult)  /p/mijn  /p/mijn/gegevens  /p/mijn/gegevens/download
+ *   POST     /p/aanmelden  /p/afmelden  /p/mijn/gegevens/wissen
  *
  * breinhap#136 adds the assigned homework on those same student pages:
  *   GET/HEAD /p/mijn/{assignment}  one assignment, one Start per mission
@@ -192,7 +192,7 @@ export function createLearnerHandler({ learner, catalog, student, budget, narrat
 				return send(503, messagePage(lang, "errorTitle", "errorText"));
 			}
 		}
-		// breinhap#135: the student account pages; absent without the headless sign-in and the directory.
+		// the student pages; absent until they are switched on, and without the directory.
 		// breinhap#136 plays assigned missions through them, with the same recorded voices.
 		if (student && isStudentPath(path)) return student({ req, url, path, lang, send, redirect, narration });
 		if (!learner) return send(404, "Not found", "text/plain; charset=utf-8");
