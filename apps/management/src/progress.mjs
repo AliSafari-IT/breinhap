@@ -137,8 +137,8 @@ export class ProgressStore {
 
 	/**
 	 * One bounded retention pass: rows 90 days past their assignment's end (window closed, revoked,
-	 * publication replaced or withdrawn), and at once rows whose learner is archived or no longer
-	 * linked to an account. Counts only.
+	 * publication replaced or withdrawn), and rows of a learner without a working code for 90
+	 * days, and at once rows whose learner is archived. Counts only.
 	 */
 	async retain() {
 		const now = await this.time();
@@ -156,9 +156,9 @@ export class ProgressStore {
 			     OR a.available_until <= $2
 			     OR (p.state <> 'active' AND p.state_changed_at <= $2)
 			     OR l.archived_at IS NOT NULL
-			     OR NOT EXISTS (SELECT 1 FROM learner_accounts la
-			                     WHERE la.workspace_id = ap.workspace_id AND la.learner_id = ap.learner_id
-			                       AND la.unlinked_at IS NULL)
+			     OR NOT EXISTS (SELECT 1 FROM learner_codes c
+			                     WHERE c.workspace_id = ap.workspace_id AND c.learner_id = ap.learner_id
+			                       AND (c.stopped_at IS NULL OR c.stopped_at > $2))
 			   )
 			   LIMIT ${SWEEP_LIMIT}
 			   FOR UPDATE OF ap SKIP LOCKED)`,

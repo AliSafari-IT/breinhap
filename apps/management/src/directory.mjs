@@ -282,10 +282,10 @@ export class Directory {
 		return this.transaction((db) => this.endLearner(db, principal, this.uuid(id)));
 	}
 
-	/** Archives a profile and everything that hangs on it. The caller has checked that this adult may. */
+	/** Archives a profile and everything that hangs on it, and erases the name. The caller has checked that this adult may. */
 	async endLearner(db, principal, id) {
 		const done = await db.query(
-			"UPDATE learners SET archived_at = now() WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id",
+			"UPDATE learners SET archived_at = now(), display_name = '-' WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id",
 			[this.workspace, id],
 		);
 		if (!done.rowCount) fail("not_found");
@@ -294,13 +294,9 @@ export class Directory {
 			"UPDATE adult_links SET revoked_at = now(), revoked_by = $3 WHERE workspace_id = $1 AND learner_id = $2 AND revoked_at IS NULL",
 			[this.workspace, id, principal.sub],
 		);
-		// the student's account is free again for another profile, and a waiting code no longer works
+		// the student's code stops working at the next request
 		await db.query(
-			"UPDATE learner_accounts SET unlinked_at = greatest(now(), linked_at) WHERE workspace_id = $1 AND learner_id = $2 AND unlinked_at IS NULL",
-			[this.workspace, id],
-		);
-		await db.query(
-			"UPDATE learner_link_codes SET revoked_at = now() WHERE workspace_id = $1 AND learner_id = $2 AND used_at IS NULL AND revoked_at IS NULL",
+			"UPDATE learner_codes SET stopped_at = greatest(now(), created_at) WHERE workspace_id = $1 AND learner_id = $2 AND stopped_at IS NULL",
 			[this.workspace, id],
 		);
 		// breinhap#36: the student's stored progress is deleted with the profile, at once
@@ -381,7 +377,6 @@ export class Directory {
 			const child = await this.ownChild(principal, id, db, true);
 			if (child.shared) fail("shared");
 			await this.endLearner(db, principal, id);
-			await db.query("UPDATE learners SET display_name = '-' WHERE workspace_id = $1 AND id = $2", [this.workspace, id]);
 		});
 	}
 

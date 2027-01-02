@@ -19,9 +19,10 @@ import {
 	adminDirectoryPage,
 	DIRECTORY_ERRORS,
 	learnersPage,
-	linkCodePage,
+	learnerCodeAskPage,
+	learnerCodePage,
 } from "./directory-pages.mjs";
-import { LearnerAccountError, LearnerAccounts } from "./learner-accounts.mjs";
+import { LearnerCodeError, LearnerCodes } from "./learner-codes.mjs";
 import { langCookie, localeOf, T, languageSelector } from "./account/i18n.mjs";
 import { header, managementFooter, websiteHome } from "./header.mjs";
 import { demoBanner, demoBannerHead } from "../../site/src/demo-banner.mjs";
@@ -146,13 +147,9 @@ export function createHandler({
 	assignments = directory && identity?.store
 		? new AssignmentStore({ directory, membership: (sub) => identity.store.membership(sub) })
 		: undefined,
-	// breinhap#134: linking a learner profile to a student account with a one-time code
-	learnerAccounts = directory && identity?.store
-		? new LearnerAccounts({
-				directory,
-				membership: (sub) => identity.store.membership(sub),
-				budget: (kind, limit, seconds, requester) => identity.store.budget(kind, limit, seconds, requester),
-			})
+	// breinhap#156: the code a student starts with
+	learnerCodes = directory && identity?.store
+		? new LearnerCodes({ directory, tag: (purpose, value) => identity.store.tag(purpose, value) })
 		: undefined,
 	// breinhap#36: a student's own saved progress on assigned homework
 	progress = directory ? new ProgressStore({ directory }) : undefined,
@@ -188,15 +185,13 @@ export function createHandler({
 	// breinhap#31: text extraction from uploaded PDF/DOCX files, on the uploads' storage
 	extractions,
 } = {}) {
-	// breinhap#135: student sign-in on the public Host, with an e-mail code from Breinhap's own accounts and the
-	// link codes of breinhap#134. Absent (404) until it is switched on and the directory exists.
-	const student = identity?.studentAuth && identity.store && learnerAccounts
+	// breinhap#156: students start on the public Host with only the code from an adult. Absent (404) until it is
+	// switched on and the directory exists.
+	const student = identity?.studentSignIn && identity.store && learnerCodes
 		? createStudentRoutes({
 				origin: PUBLIC_ORIGIN,
 				store: identity.store,
-				auth: identity.studentAuth,
-				stillActive: identity.stillActive,
-				learnerAccounts,
+				learnerCodes,
 				// breinhap#136: the learner read boundary for the assignment list and player
 				assignments,
 				// breinhap#36: pause and resume, and the student's own data page
@@ -341,16 +336,6 @@ export function createHandler({
 			if (result.anonymous)
 				return send(303, "", undefined, { Location: "/register" });
 			if (result.allowed) return send(303, "", undefined, { Location: "/" });
-			if (result.student)
-				return send(
-					403,
-					page(
-						tr("Geen toegang"),
-						ui`Dit account is een leerlingaccount. Leerlingen gebruiken <a href="https://breinhap.com/">Breinhap voor leerlingen</a>.`,
-						undefined,
-						session,
-					),
-				);
 			if (result.refused)
 				return send(403, page(tr("Aanvraag geweigerd"), tr("Laad de pagina opnieuw en probeer nog eens.")));
 			if (result.invalid)
@@ -389,8 +374,8 @@ export function createHandler({
 			const adminPrincipal = { sub: value.saved.sub, role: "breinhap.admin" };
 			if (req.method === "GET" && url.pathname === "/beheer/leerlingen") {
 				if (!directory) return send(200, directoryUnavailable(req.managementSession));
-				const linkStates = learnerAccounts
-					? await learnerAccounts.states(adminPrincipal)
+				const linkStates = learnerCodes
+					? await learnerCodes.states(adminPrincipal)
 					: [];
 				return send(
 					200,
@@ -455,25 +440,32 @@ export function createHandler({
 				return send(403, tr("Aanvraag geweigerd."));
 			if (DIRECTORY_PATHS.test(url.pathname)) {
 				if (!directory) return send(200, directoryUnavailable(req.managementSession));
-				// breinhap#134: a link code is shown once, so creating one answers with a page, not a redirect
-				if (url.pathname === "/beheer/leerlingen/koppelcode") {
-					if (!learnerAccounts) return send(404, tr("Niet gevonden"));
+				// a code is shown once, so creating one answers with a page, not a redirect
+				if (url.pathname === "/beheer/leerlingen/code") {
+					if (!learnerCodes) return send(404, tr("Niet gevonden"));
 					if (form.getAll("learner").length !== 1) return send(400, tr("Ongeldige leerling."));
 					try {
-						const created = await learnerAccounts.createCode(adminPrincipal, form.get("learner"));
+						// breinhap#156: 13 and older; without that tick, the question comes first
+						if (form.get("leeftijd") !== "1") {
+							const learner = await learnerCodes.coveredLearner(adminPrincipal, form.get("learner"));
+							const error = form.has("gevraagd");
+							const ask = learnerCodeAskPage(learner, { action: "/beheer/leerlingen/code", csrf: form.get("csrf"), back: "/beheer/leerlingen", open: Boolean(student), error });
+							return send(error ? 422 : 200, page(tr("Code maken"), ask, null, req.managementSession));
+						}
+						const created = await learnerCodes.create(adminPrincipal, form.get("learner"));
 						return send(
 							200,
 							page(
-								tr("Koppelcode gemaakt"),
-								linkCodePage(created.learnerName, created, "/beheer/leerlingen"),
+								tr("Code gemaakt"),
+								learnerCodePage(created, "/beheer/leerlingen", { open: Boolean(student) }),
 								null,
 								req.managementSession,
 							),
 						);
 					} catch (error) {
-						if (error.code !== "not_found" && error.code !== "linked") throw error;
+						if (error.code !== "not_found") throw error;
 						return send(
-							error.code === "not_found" ? 404 : 409,
+							404,
 							page(
 								tr("Niet gewijzigd"),
 								ui`${esc(DIRECTORY_ERRORS()[error.code] ?? DIRECTORY_ERRORS().forbidden)} <a href="/beheer/leerlingen">${tr("Terug")}</a>`,
@@ -483,22 +475,11 @@ export function createHandler({
 						);
 					}
 				}
-				if (url.pathname === "/beheer/leerlingen/koppelcode/intrekken") {
-					if (!learnerAccounts) return send(404, tr("Niet gevonden"));
+				if (url.pathname === "/beheer/leerlingen/code/stoppen") {
+					if (!learnerCodes) return send(404, tr("Niet gevonden"));
 					if (form.getAll("learner").length !== 1) return send(400, tr("Ongeldige leerling."));
 					try {
-						await learnerAccounts.revokeCode(adminPrincipal, form.get("learner"));
-					} catch (error) {
-						if (error.code !== "not_found") throw error;
-						return send(404, page(tr("Niet gewijzigd"), ui`${esc(DIRECTORY_ERRORS().not_found)} <a href="/beheer/leerlingen">${tr("Terug")}</a>`, null, req.managementSession));
-					}
-					return send(303, "", undefined, { Location: "/beheer/leerlingen" });
-				}
-				if (url.pathname === "/beheer/leerlingen/koppeling/verbreken") {
-					if (!learnerAccounts) return send(404, tr("Niet gevonden"));
-					if (form.getAll("learner").length !== 1) return send(400, tr("Ongeldige leerling."));
-					try {
-						await learnerAccounts.unlink(adminPrincipal, form.get("learner"));
+						await learnerCodes.stop(adminPrincipal, form.get("learner"));
 					} catch (error) {
 						if (error.code !== "not_found") throw error;
 						return send(404, page(tr("Niet gewijzigd"), ui`${esc(DIRECTORY_ERRORS().not_found)} <a href="/beheer/leerlingen">${tr("Terug")}</a>`, null, req.managementSession));
@@ -602,12 +583,12 @@ export function createHandler({
 			)
 				return send(400, tr("Ongeldige rol."));
 			const membership = await identity.store.membership(subject);
-			if (membership || !validSubject(subject) || !(await identity.stillActive(subject)) || (await identity.isStudent(subject)))
+			if (membership || !validSubject(subject) || !(await identity.stillActive(subject)))
 				return send(
 					409,
 					page(
 						tr("Uitnodiging niet gemaakt"),
-						tr("Dit account moet actief zijn, geen leerlingaccount zijn en nog geen lid van deze werkplek zijn."),
+						tr("Dit account moet actief zijn en nog geen lid van deze werkplek zijn."),
 					),
 				);
 			const token = randomBytes(32).toString("base64url");
@@ -679,10 +660,10 @@ export function createHandler({
 				result.headers ?? {},
 			);
 		}
-		// breinhap#134: a linked adult makes link codes for their own learners on their own page
+		// a linked adult makes the codes of their own learners on their own page
 		if (
 			identity &&
-			["/leerlingen/koppelcode", "/leerlingen/koppelcode/intrekken"].includes(url.pathname)
+			["/leerlingen/code", "/leerlingen/code/stoppen"].includes(url.pathname)
 		) {
 			if (req.method !== "POST")
 				return send(405, tr("Method not allowed"), "text/plain; charset=utf-8", {
@@ -694,7 +675,7 @@ export function createHandler({
 			const principal = await identity.principal(req);
 			if (!principal)
 				return send(403, page(tr("Geen toegang"), tr("Je hebt geen toegang tot deze pagina.")));
-			if (!directory || !learnerAccounts)
+			if (!directory || !learnerCodes)
 				return send(200, directoryUnavailable(req.managementSession));
 			const form = await readForm(req);
 			if (
@@ -703,17 +684,24 @@ export function createHandler({
 				form.get("csrf") !== value.saved.csrf
 			)
 				return send(403, tr("Aanvraag geweigerd."));
-			const revoking = url.pathname === "/leerlingen/koppelcode/intrekken";
+			const revoking = url.pathname === "/leerlingen/code/stoppen";
 			if (form.getAll("learner").length !== 1) return send(400, tr("Ongeldige leerling."));
 			try {
-				if (revoking) await learnerAccounts.revokeCode(principal, form.get("learner"));
+				if (revoking) await learnerCodes.stop(principal, form.get("learner"));
 				else {
-					const created = await learnerAccounts.createCode(principal, form.get("learner"));
+					// breinhap#156: 13 and older; without that tick, the question comes first
+					if (form.get("leeftijd") !== "1") {
+						const learner = await learnerCodes.coveredLearner(principal, form.get("learner"));
+						const error = form.has("gevraagd");
+						const ask = learnerCodeAskPage(learner, { action: "/leerlingen/code", csrf: form.get("csrf"), back: "/leerlingen", open: Boolean(student), error });
+						return send(error ? 422 : 200, page(tr("Code maken"), ask, url.pathname, req.managementSession));
+					}
+					const created = await learnerCodes.create(principal, form.get("learner"));
 					return send(
 						200,
 						page(
-							tr("Koppelcode gemaakt"),
-							linkCodePage(created.learnerName, created, "/leerlingen"),
+							tr("Code gemaakt"),
+							learnerCodePage(created, "/leerlingen", { open: Boolean(student) }),
 							url.pathname,
 							req.managementSession,
 						),
@@ -721,11 +709,10 @@ export function createHandler({
 				}
 			} catch (error) {
 				// `not_found` also arrives as a DirectoryError: the learner is unknown or not theirs
-				if (!(error instanceof LearnerAccountError) && !(error instanceof DirectoryError)) throw error;
-				if (error.code !== "not_found" && error.code !== "linked" && error.code !== "forbidden")
-					throw error;
+				if (!(error instanceof LearnerCodeError) && !(error instanceof DirectoryError)) throw error;
+				if (error.code !== "not_found" && error.code !== "forbidden") throw error;
 				return send(
-					error.code === "not_found" ? 404 : error.code === "forbidden" ? 403 : 409,
+					error.code === "not_found" ? 404 : 403,
 					page(
 						tr("Niet gewijzigd"),
 						ui`${esc(DIRECTORY_ERRORS()[error.code] ?? DIRECTORY_ERRORS().forbidden)} <a href="/leerlingen">${tr("Terug")}</a>`,
@@ -883,7 +870,7 @@ export function createHandler({
 					audience.words.home,
 					homePage({
 						audience,
-						...(await homeData(principal, { directory, assignments, learnerAccounts })),
+						...(await homeData(principal, { directory, assignments, learnerCodes })),
 						csrf: req.managementSession.csrf,
 						studentSignIn: Boolean(student),
 						notice,
@@ -901,7 +888,7 @@ export function createHandler({
 			const [learners, groups, linkStates] = await Promise.all([
 				directory.learners(principal),
 				directory.groups(principal),
-				learnerAccounts ? learnerAccounts.states(principal) : Promise.resolve([]),
+				learnerCodes ? learnerCodes.states(principal) : Promise.resolve([]),
 			]);
 			return send(
 				200,
@@ -996,11 +983,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 				mailer,
 				onSecurityEvent: (event) => store.audit(event.type, event.userId),
 			});
-			const links = new LearnerAccounts({ directory, membership: (sub) => store.membership(sub), budget: store.budget.bind(store) });
 			const identity = createIdentity({
 				accounts,
 				store,
-				isStudent: async (sub) => Boolean(await links.linkedLearner(sub)),
 				studentSignIn: env.BREINHAP_STUDENT_SIGN_IN === "1",
 				version: manifest.version,
 			});

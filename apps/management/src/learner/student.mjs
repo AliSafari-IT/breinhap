@@ -1,9 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { isIP } from "node:net";
 import { AssignmentError } from "../assignments.mjs";
 import { initialsOf } from "../identity.mjs";
-import { LearnerAccountError } from "../learner-accounts.mjs";
-import { roleLabels, validSubject } from "../platform.mjs";
+import { LearnerCodeError } from "../learner-codes.mjs";
 import { STUDENT_ABSOLUTE_MS, STUDENT_SHARED_ABSOLUTE_MS } from "../store.mjs";
 import { clear, cookie, label, readCookie, readForm } from "./http.mjs";
 import { t } from "./messages.mjs";
@@ -13,13 +11,9 @@ import { decodeAnswers, encodeAnswers } from "../preview.mjs";
 import { ProgressError } from "../progress.mjs";
 import { missionPages } from "../vendor/content-mission.mjs";
 import {
-	adultPage,
 	assignmentPage,
 	changedPage,
-	codePage,
 	dataPage,
-	linkPage,
-	maskEmail,
 	minePage,
 	pausedPage,
 	saveFailedPage,
@@ -28,17 +22,14 @@ import {
 } from "./student-pages.mjs";
 
 /**
- * Student sign-in on breinhap.com/p (breinhap#135).
+ * The student's pages on breinhap.com/p (breinhap#135, breinhap#156).
  *
- *   GET/POST /p/aanmelden        the e-mail address; Breinhap e-mails a six-digit code
- *   GET/POST /p/aanmelden/code   that code; a student session starts
- *   GET/POST /p/koppelen         the link code, once (LearnerAccounts.redeem, breinhap#134)
+ *   GET/POST /p/aanmelden        the code from a parent, tutor or teacher; a student session starts
  *   GET      /p/mijn             the assignments available to this learner (breinhap#136)
  *   GET/POST /p/mijn/{assignment}  one assignment, seen and played through the shared player
  *   GET      /p/mijn/gegevens    the student's own data: what is stored, how long, the controls (breinhap#36)
  *   GET      /p/mijn/gegevens/download   the same as JSON
  *   POST     /p/mijn/gegevens/wissen     clear the progress of one assignment, or all of it
- *   POST     /p/mijn/gegevens/ontkoppelen  end the link to the learner profile (progress is deleted)
  *   POST     /p/afmelden         sign out
  *   GET      /p/session          { active, initials } for the breinhap.com navbar (breinhap#138)
  *
@@ -48,29 +39,25 @@ import {
  * nothing and says so; a failed write says so and offers the same step again; progress made on
  * another publication is never continued. A POST without `doe` is #136's unsaved replay ("Nog eens").
  *
- * The sign-in is the same e-mail code the adults use (accounts.mjs): the same accounts, the same
- * budgets, the same single-use flow entries. What differs is the session: its own cookie
- * (`__Secure-bh-student`, Path=/p, HttpOnly, SameSite=Lax) and its own store entries, which the
- * management site cannot read; no management cookie is read or set here. An adult account gets no
- * student session and is pointed to management. The e-mail address lives only in the ten-minute
- * sign-in flow entry and in Breinhap's account table: the session, the directory and the progress hold
- * only the account id.
+ * The code is all a student needs (learner-codes.mjs): no account, no e-mail address. A session holds the id of
+ * the code it was made with, and every request checks that this code still works, so an adult who replaces or
+ * stops it ends the session at the next request. The session has its own cookie (`__Secure-bh-student`,
+ * Path=/p, HttpOnly, SameSite=Lax) and its own store entries, which the management site cannot read; no
+ * management cookie is read or set here.
  * Every POST needs the exact Origin and a CSRF token; nothing secret is put in a URL or a log.
  */
 export const STUDENT_COOKIE = "__Secure-bh-student";
-const LOGIN = "__Secure-bh-login";
 const FORM = "__Secure-bh-form";
 const DATA = "/p/mijn/gegevens";
 // breinhap#138: the website's navbar asks this, same-origin, whether a student is signed in
 const SESSION = "/p/session";
-const GETS = new Set(["/p/aanmelden", "/p/aanmelden/code", "/p/koppelen", "/p/mijn", DATA, `${DATA}/download`, SESSION]);
-const POSTS = new Set(["/p/aanmelden", "/p/aanmelden/code", "/p/koppelen", "/p/afmelden", `${DATA}/wissen`, `${DATA}/ontkoppelen`]);
+const GETS = new Set(["/p/aanmelden", "/p/mijn", DATA, `${DATA}/download`, SESSION]);
+const POSTS = new Set(["/p/aanmelden", "/p/afmelden", `${DATA}/wissen`]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // breinhap#136: one assignment by its opaque id. Only GET and POST of exactly this shape.
 const ASSIGNMENT = /^\/p\/mijn\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i;
 export const isStudentPath = (path) => GETS.has(path) || POSTS.has(path) || ASSIGNMENT.test(path);
 
-const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[^\s@<>"]{2,}$/;
 const TEXT = "text/plain; charset=utf-8";
 const random = () => randomBytes(32).toString("base64url");
 const hidden = (name, value) => `<input type="hidden" name="${name}" value="${esc(value)}">`;
@@ -80,13 +67,10 @@ const gonePage = (lang) =>
 
 export function createStudentRoutes({
 	origin,
-	// the identity store: flows, budgets, student sessions, adult memberships
+	// the identity store: budgets, form tags and student sessions
 	store,
-	// e-mail codes from Breinhap's own accounts (accounts.mjs, `students`), and whether an account is still active
-	auth,
-	stillActive,
-	// breinhap#134: redeeming a code and reading the current link
-	learnerAccounts,
+	// finding a typed code, and whether a session's code still works
+	learnerCodes,
 	// breinhap#136: the learner read boundary for assignments, and the recorded voices for read-aloud
 	assignments,
 	// breinhap#36: the student's own saved progress; without it the player stays #136's unsaved run
@@ -98,35 +82,21 @@ export function createStudentRoutes({
 	// whether /p/missies exists, for the "practise more" link
 	catalogue = false,
 }) {
-	/** An active adult member of the workspace: never a student here, whatever cookie arrives. */
-	const adultMember = async (sub) => {
-		const member = await store.membership(sub);
-		return member?.active === true && Object.hasOwn(roleLabels, member.role) && member.role !== "breinhap.student";
-	};
-	/** At sign-in: a member, or someone who asked for an adult role. */
-	const adultAccount = async (sub) =>
-		(await adultMember(sub)) || Boolean(await store.roleRequest(sub));
-
 	/**
-	 * The student session of this request, checked again on every request, with the current link.
+	 * The student session of this request, with the learner its code opens. Read every time: a code that was
+	 * replaced or stopped, or an archived profile, ends the session here.
 	 * `touch: false` reads without extending the idle time (the navbar probe must not keep a session alive).
 	 */
 	async function current(req, touch = true) {
 		const id = readCookie(req, STUDENT_COOKIE);
 		const saved = id ? await store.getStudentSession(id, touch) : null;
 		if (!saved) return null;
-		if (!(await stillActive(saved.sub)) || (await adultMember(saved.sub))) {
+		const code = await learnerCodes.active(saved.sub);
+		if (!code) {
 			await store.destroyStudentSession(id);
 			return null;
 		}
-		// read every time: an ended link ends the student's access on the next request
-		return { id, saved, learnerId: await learnerAccounts.linkedLearner(saved.sub) };
-	}
-	const home = (session) => (session.learnerId ? "/p/mijn" : "/p/koppelen");
-	async function emailFlow(req) {
-		const token = readCookie(req, LOGIN);
-		const flow = token ? await store.readFlow(token) : null;
-		return flow?.kind === "student-email" && flow.expires > now() ? { token, flow } : null;
+		return { id, saved, ...code };
 	}
 
 	/**
@@ -322,7 +292,7 @@ export function createStudentRoutes({
 			const stale = !session && readCookie(req, STUDENT_COOKIE) ? [clear(STUDENT_COOKIE)] : [];
 
 			if (path === "/p/afmelden") {
-				const signedOut = [clear(STUDENT_COOKIE), clear(LOGIN)];
+				const signedOut = [clear(STUDENT_COOKIE)];
 				if (!session) return redirect("/p/aanmelden", signedOut);
 				if (form.csrf !== session.saved.csrf) return send(403, "Forbidden", TEXT);
 				await store.destroyStudentSession(session.id);
@@ -332,7 +302,6 @@ export function createStudentRoutes({
 
 			if (path === "/p/mijn") {
 				if (!session) return redirect("/p/aanmelden", stale);
-				if (!session.learnerId) return redirect("/p/koppelen");
 				const list = await assignments.availableForLearner(session.learnerId);
 				return html(200, minePage(lang, { csrf: session.saved.csrf, catalogue, assignments: list, status: await statusFor(session.learnerId, list) }));
 			}
@@ -340,16 +309,17 @@ export function createStudentRoutes({
 			// breinhap#36: the student's own data, and the controls over it
 			if (path.startsWith(`${DATA}`)) {
 				if (!session) return redirect("/p/aanmelden", stale);
-				if (!session.learnerId) return redirect("/p/koppelen");
 				const csrf = session.saved.csrf;
 				if (!isGet && form.csrf !== csrf) return send(403, "Forbidden", TEXT);
 				const page = async (status, error = "") =>
-					html(status, dataPage(lang, { csrf, linkedAt: await learnerAccounts.linkedSince(session.saved.sub), groups: await storedData(session.learnerId), error }));
+					html(status, dataPage(lang, { csrf, profile: session, groups: await storedData(session.learnerId), error }));
 				if (path === DATA) return page(200);
 				if (path === `${DATA}/download`) {
 					const body = JSON.stringify(
 						{
-							linkedSince: await learnerAccounts.linkedSince(session.saved.sub),
+							name: session.displayName,
+							schoolYear: session.schoolYear,
+							codeSince: session.since,
 							progress: (await storedData(session.learnerId)).flatMap((g) =>
 								g.missions.map((m) => ({
 									assignment: g.title,
@@ -370,22 +340,17 @@ export function createStudentRoutes({
 					);
 					return send(200, body, "application/json; charset=utf-8", { "Content-Disposition": 'attachment; filename="breinhap-mijn-gegevens.json"' });
 				}
-				if (path === `${DATA}/wissen`) {
-					if (!progress) return redirect(DATA);
-					if (form.opdracht !== undefined) {
-						if (!UUID.test(form.opdracht)) return page(400);
-						await progress.clear(session.learnerId, form.opdracht);
-					} else {
-						if (form.zeker !== "1") return page(400, "gdSureError");
-						await progress.clear(session.learnerId);
-					}
-					await audit("student.progress_clear", session.saved.sub);
-					return redirect(DATA);
+				// /p/mijn/gegevens/wissen
+				if (!progress) return redirect(DATA);
+				if (form.opdracht !== undefined) {
+					if (!UUID.test(form.opdracht)) return page(400);
+					await progress.clear(session.learnerId, form.opdracht);
+				} else {
+					if (form.zeker !== "1") return page(400, "gdSureError");
+					await progress.clear(session.learnerId);
 				}
-				// /p/mijn/gegevens/ontkoppelen
-				if (form.zeker !== "1") return page(400, "gdSureError");
-				await learnerAccounts.unlinkSelf(session.saved.sub);
-				return redirect("/p/koppelen");
+				await audit("student.progress_clear", session.saved.sub);
+				return redirect(DATA);
 			}
 
 			// breinhap#136: one assigned homework, seen and played through the shared stateless player.
@@ -393,7 +358,6 @@ export function createStudentRoutes({
 			// calm "not available" page, exactly like the catalogue's missing missions.
 			if (assignment) {
 				if (!session) return redirect("/p/aanmelden", stale);
-				if (!session.learnerId) return redirect("/p/koppelen");
 				if (!isGet && form.csrf !== session.saved.csrf) return send(403, "Forbidden", TEXT);
 				let work;
 				try {
@@ -415,124 +379,47 @@ export function createStudentRoutes({
 				return page ? html(200, page) : html(404, gonePage(lang));
 			}
 
-			if (path === "/p/koppelen") {
-				if (!session) return redirect("/p/aanmelden", stale);
-				if (isGet) return session.learnerId ? redirect("/p/mijn") : html(200, linkPage(lang, { csrf: session.saved.csrf }));
-				if (form.csrf !== session.saved.csrf) return send(403, "Forbidden", TEXT);
-				if (session.learnerId) return redirect("/p/mijn");
-				try {
-					await learnerAccounts.redeem(session.saved.sub, form.code ?? "", { requester: label(requester) });
-				} catch (error) {
-					if (!(error instanceof LearnerAccountError)) throw error;
-					if (error.code === "adult") {
-						await store.destroyStudentSession(session.id);
-						return html(403, adultPage(lang), [clear(STUDENT_COOKIE)]);
-					}
-					if (error.code === "rate") return html(429, linkPage(lang, { csrf: session.saved.csrf, error: "stErrBusy" }), [], wait);
-					// wrong, used, expired and revoked codes: one answer
-					if (error.code === "code") return html(400, linkPage(lang, { csrf: session.saved.csrf, error: "stErrLink" }));
-					throw error;
-				}
-				return redirect("/p/mijn");
-			}
-
-			// the two sign-in steps: someone already signed in goes on to their page
-			if (session) return redirect(home(session));
-
-			if (path === "/p/aanmelden") {
-				// before a session exists, the form's CSRF token is the keyed tag of this browser's form cookie
-				const known = readCookie(req, FORM);
-				const seed = known ?? random();
-				const formCookies = [...stale, cookie(FORM, seed, 86400)];
-				const page = (status, error = "", email = "", extra = {}) =>
-					html(status, signInPage(lang, { csrf: store.tag("student-form", seed), email, error }), formCookies, extra);
-				if (isGet) return page(200);
-				const email = String(form.email ?? "").trim().toLowerCase().slice(0, 254);
-				if (!known || form.csrf !== store.tag("student-form", known)) return page(403, "stErrForm", EMAIL.test(email) ? email : "");
-				if (!EMAIL.test(email)) return page(400, "stErrEmail", email);
-				// the adults' limits, on the same counters: per address, overall and per mailbox
-				if (
-					!(await store.budget("start", 30, 60, requester)) ||
-					!(await store.budget("start-global", 3000)) ||
-					!(await store.budget("start-email", 5, 900, email))
-				)
-					return page(429, "stErrBusy", email, wait);
-				const sent = await auth.startEmail({ email, locale: lang, intent: "signin", ...(isIP(requester) ? { clientIp: requester } : {}) });
-				if (!sent.ok) {
-					if (sent.error === "invalid_email") return page(400, "stErrEmail", email);
-					if (sent.error === "send_failed" || sent.error === "unavailable") return page(503, "stErrDown", email);
-					return page(429, "stErrBusy", email, wait);
-				}
-				const token = random();
-				const flow = { kind: "student-email", email, challenge: sent.challenge, shared: form.gedeeld === "1", csrf: random(), expires: now() + 600_000 };
-				if (!(await store.putFlow(token, flow))) return page(503, "stErrDown", email);
-				await audit("student.code_sent", "anonymous");
-				return redirect("/p/aanmelden/code", [cookie(LOGIN, token, 600)]);
-			}
-
-			// /p/aanmelden/code
-			const pending = await emailFlow(req);
-			if (!pending) return redirect("/p/aanmelden", [clear(LOGIN)]);
-			const { token, flow } = pending;
+			// /p/aanmelden: someone already signed in goes on to their page. To type another code they sign out first.
+			if (session) return redirect("/p/mijn");
+			// before a session exists, the form's CSRF token is the keyed tag of this browser's form cookie
+			const known = readCookie(req, FORM);
+			const seed = known ?? random();
+			const shared = form?.gedeeld === "1";
 			const page = (status, error = "", extra = {}) =>
-				html(status, codePage(lang, { csrf: flow.csrf, masked: maskEmail(flow.email), error }), [], extra);
-			/** Back to the first step, with a fresh form: this sign-in attempt is over. */
-			const restart = (status, error, extra = {}) => {
-				const seed = random();
-				return html(status, signInPage(lang, { csrf: store.tag("student-form", seed), error }), [clear(LOGIN), cookie(FORM, seed, 86400)], extra);
-			};
+				html(status, signInPage(lang, { csrf: store.tag("student-form", seed), shared, error }), [...stale, cookie(FORM, seed, 86400)], extra);
 			if (isGet) return page(200);
-			if (form.csrf !== flow.csrf) return send(403, "Forbidden", TEXT);
-			if (!(await store.budget("verify", 5, 600, token))) {
-				await store.takeFlow(token);
-				return restart(429, "stErrBusy", wait);
+			if (!known || form.csrf !== store.tag("student-form", known)) return page(403, "stErrForm");
+			// per address, and a whole school may share one; 50 random bits cannot be guessed at this rate
+			if (!(await store.budget("student-code", 300, 900, label(requester)))) return page(429, "stErrBusy", wait);
+			let code;
+			try {
+				code = await learnerCodes.find(form.code);
+			} catch (error) {
+				if (!(error instanceof LearnerCodeError)) throw error;
+				await audit("student.code_refused", "anonymous");
+				return page(400, "stErrCode");
 			}
-			if (!(await store.budget("verify-ip", 30, 600, requester))) return page(429, "stErrBusy", wait);
-			const code = String(form.code ?? "").replace(/\s/g, "");
-			if (!/^\d{6}$/.test(code)) return page(400, "stErrCode");
-			const result = await auth.verifyEmail({ challenge: flow.challenge, email: flow.email, code, ...(isIP(requester) ? { clientIp: requester } : {}) });
-			if (!result.ok) {
-				if (result.error === "not_connected" || result.error === "revoked") {
-					await store.takeFlow(token);
-					return restart(403, "stErrRefused");
-				}
-				if (result.error === "rate_limited" || result.error === "cooldown") return page(429, "stErrBusy", wait);
-				if (result.error === "unavailable") return page(503, "stErrDown");
-				return page(400, result.error === "expired" ? "stErrExpired" : "stErrCode");
-			}
-			// only the request that consumes the single-use flow may start a session
-			if (!(await store.takeFlow(token))) return restart(400, "stErrExpired");
-			if (!validSubject(result.sub) || typeof result.email !== "string" || !EMAIL.test(result.email)) return restart(400, "stErrExpired");
-			if (await adultAccount(result.sub)) {
-				await audit("student.adult", result.sub);
-				return html(403, adultPage(lang), [clear(LOGIN), clear(STUDENT_COOKIE)]);
-			}
-			const previous = readCookie(req, STUDENT_COOKIE);
-			if (previous) await store.destroyStudentSession(previous);
 			const time = now();
-			const shared = flow.shared === true;
 			const lifetime = shared ? STUDENT_SHARED_ABSOLUTE_MS : STUDENT_ABSOLUTE_MS;
 			const id = random();
-			// the subject only: the e-mail address is not kept past the sign-in flow
 			const saved = {
 				kind: "student",
-				sub: result.sub,
+				// the code this session was made with; never a person's account
+				sub: code.id,
 				sid: random(),
 				authTime: Math.floor(time / 1000),
 				issuedAt: Math.floor(time / 1000),
 				csrf: random(),
 				shared,
-				// breinhap#138: two letters for the navbar (as the adult menu shows), derived here; the address is not kept
-				initials: initialsOf(result.email),
+				// breinhap#138: one or two letters for the navbar, from the name on the profile
+				initials: initialsOf(code.displayName.replace(/\s+/g, ".")),
 				expires: time + lifetime,
 			};
-			if (!(await store.saveStudentSession(id, saved))) return restart(400, "stErrExpired");
-			await audit("student.login", result.sub);
-			const learnerId = await learnerAccounts.linkedLearner(result.sub);
-			return redirect(home({ learnerId }), [
+			if (!(await store.saveStudentSession(id, saved))) return page(503, "stErrDown");
+			await audit("student.login", code.id);
+			return redirect("/p/mijn", [
 				// on a shared computer the cookie has no Max-Age: it ends with the browser
 				cookie(STUDENT_COOKIE, id, shared ? undefined : Math.floor(lifetime / 1000)),
-				clear(LOGIN),
 				clear(FORM),
 			]);
 		} catch {

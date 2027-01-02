@@ -1,22 +1,10 @@
-import { button, esc, linkState, YEAR } from "../directory-pages.mjs";
+import { codeHelp, esc, learnerCode, YEAR } from "../directory-pages.mjs";
 import { tr } from "../workspace-i18n.mjs";
 import { address, assignmentState, doneCount, learnerProgress, link, periodText, progressStatus, status } from "./parts.mjs";
 
 /** The home page of an adult (breinhap#156): one card per child, learner or class, with what is open and finished. */
 
 const current = (row) => row.state === "active" || row.state === "scheduled";
-
-/** The account of one learner: linked, a code waiting, or nothing yet, with the actions that fit. */
-function account(learner, states, csrf) {
-	const state = linkState(states.get(learner.id));
-	const forms = state.linked
-		? ""
-		: state.waiting
-			? button("/leerlingen/koppelcode", { learner: learner.id }, tr("Nieuwe code"), csrf) + button("/leerlingen/koppelcode/intrekken", { learner: learner.id }, tr("Intrekken"), csrf)
-			: button("/leerlingen/koppelcode", { learner: learner.id }, tr("Koppelcode maken"), csrf);
-	return { label: state.label, forms };
-}
-const CODE_HELP = () => tr("Met een koppelcode koppelt een leerling zijn eigen account op breinhap.com aan zijn profiel. Je geeft de code één keer door, ze werkt 14 dagen en maar één keer.");
 
 const give = (key, name) => link(address("/geven", { voor: key }), `${tr("Missie geven")}<span class="visually-hidden">: ${esc(name)}</span>`, "action");
 
@@ -28,7 +16,7 @@ function learnerCard(learner, rows, states, words, csrf) {
 	});
 	const open = mine.filter(({ row, own }) => current(row) && own.state !== "finished");
 	const done = mine.filter(({ own }) => own.state === "finished");
-	const { label, forms } = account(learner, states, csrf);
+	const { label, forms } = learnerCode(states.get(learner.id), learner, "/leerlingen/code", csrf);
 	return `<li class="studio-card"><h2>${esc(learner.displayName)}</h2><p class="muted">${YEAR(learner.schoolYear)}</p>
 <h3>${tr("Nu open")}</h3>${
 		open.length
@@ -36,7 +24,7 @@ function learnerCard(learner, rows, states, words, csrf) {
 			: `<p>${tr("Geen open missies.")}</p>`
 	}<p>${tr("Klaar: {0}", done.length)}</p>
 <p>${give(`learner:${learner.id}`, learner.displayName)}</p>
-<details><summary>${words.account}: ${label}</summary><p>${CODE_HELP()}</p>${forms}</details>${learner.own ? `<p>${link(`/kinderen/${learner.id}`, `${tr("Naam of jaar wijzigen")}<span class="visually-hidden">: ${esc(learner.displayName)}</span>`)}</p>` : ""}</li>`;
+<details><summary>${words.code}: ${label}</summary><p>${codeHelp()}</p>${forms}</details>${learner.own ? `<p>${link(`/kinderen/${learner.id}`, `${tr("Naam of jaar wijzigen")}<span class="visually-hidden">: ${esc(learner.displayName)}</span>`)}</p>` : ""}</li>`;
 }
 
 function groupCard(group, members, rows, states, words, csrf) {
@@ -48,9 +36,9 @@ function groupCard(group, members, rows, states, words, csrf) {
 			: `<p>${tr("Geen open missies.")}</p>`
 	}<p>${give(`group:${group.id}`, group.name)}</p>${
 		members.length
-			? `<details><summary>${words.account}</summary><p>${CODE_HELP()}</p><ul class="requests">${members
+			? `<details><summary>${words.code}</summary><p>${codeHelp()}</p><ul class="requests">${members
 					.map((l) => {
-						const { label, forms } = account(l, states, csrf);
+						const { label, forms } = learnerCode(states.get(l.id), l, "/leerlingen/code", csrf);
 						return `<li><p>${esc(l.displayName)} · ${label}</p>${forms}</li>`;
 					})
 					.join("")}</ul></details>`
@@ -75,12 +63,12 @@ export function homePage({ audience, learners, groups, members, states, rows, cs
 }
 
 /** Everything the home page shows, read through the stores with this adult's current rights. */
-export async function homeData(principal, { directory, assignments, learnerAccounts }) {
+export async function homeData(principal, { directory, assignments, learnerCodes }) {
 	const [learners, groups, members, states, rows] = await Promise.all([
 		directory.linkedLearners(principal),
 		directory.groups(principal),
 		directory.groupMembers(principal),
-		learnerAccounts ? learnerAccounts.states(principal) : [],
+		learnerCodes ? learnerCodes.states(principal) : [],
 		assignments ? assignments.listWithStatus(principal) : [],
 	]);
 	return { learners, groups, members, states, rows };

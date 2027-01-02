@@ -13,7 +13,7 @@ import { ContentStore } from "../src/content.mjs";
 import { dayEnd, dayOf, dayStart } from "../src/dates.mjs";
 import { migrate } from "../src/db.mjs";
 import { Directory } from "../src/directory.mjs";
-import { LearnerAccounts } from "../src/learner-accounts.mjs";
+import { LearnerCodes } from "../src/learner-codes.mjs";
 import { assignmentPage, minePage } from "../src/learner/student-pages.mjs";
 import { ProgressStore } from "../src/progress.mjs";
 import { createIdentity, ORIGIN } from "../src/identity.mjs";
@@ -57,12 +57,12 @@ async function world() {
 	const people = { mama: "parent", papa: "parent", nieuw: "parent", tutor: "tutor", teacher: "teacher", admin: "admin" };
 	for (const [sub, role] of Object.entries(people)) await member(store, sub, `breinhap.${role}`);
 	const accounts = fakeAccounts();
-	const identity = createIdentity({ store, accounts, isStudent: async () => false, version: "9.9.9" });
+	const identity = createIdentity({ store, accounts, version: "9.9.9" });
 	const directory = await new Directory({ pool, workspace: store.workspace }).ready();
 	const content = new ContentStore({ directory });
 	const publishing = new PublishingStore({ content });
 	const assignments = new AssignmentStore({ directory, membership: (sub) => store.membership(sub) });
-	const learnerAccounts = new LearnerAccounts({ directory, membership: (sub) => store.membership(sub) });
+	const learnerCodes = new LearnerCodes({ directory, tag: store.tag.bind(store) });
 	const ann = await directory.createLearner(boss, { displayName: "Ann", schoolYear: 3 });
 	const bo = await directory.createLearner(boss, { displayName: "Bo", schoolYear: 2 });
 	const klas = await directory.createGroup(boss, { name: "3A" });
@@ -85,7 +85,7 @@ async function world() {
 	await content.review(as("papa", "parent"), id, 1, "approved");
 	const publication = (await publishing.publish(teacher, id, 1)).id;
 
-	const server = createManagementServer({ identity, directory, content, publishing, assignments, learnerAccounts });
+	const server = createManagementServer({ identity, directory, content, publishing, assignments, learnerCodes });
 	servers.push(server);
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const raw = (path, { method = "GET", cookie = "", body, headers = {} } = {}) =>
@@ -113,7 +113,7 @@ async function world() {
 			post: (path, form = {}) => raw(path, { method: "POST", cookie, body: new URLSearchParams({ csrf, ...form }).toString() }),
 		};
 	}
-	return { store, learnerAccounts, directory, content, assignments, publishing, publication, objectId: id, ann, bo, klas, bijles, links, raw, ...browser };
+	return { store, learnerCodes, directory, content, assignments, publishing, publication, objectId: id, ann, bo, klas, bijles, links, raw, ...browser };
 }
 
 const today = () => dayOf(new Date());
@@ -382,10 +382,10 @@ test("a parent adds, changes and removes their own child, and nobody else's", as
 	assert.equal((await w.nieuw.post("/kinderen/nieuw", { naam: "Cas", jaar: "3" })).location, "/?toegevoegd=1");
 	const cas = await childId(w, "nieuw", "Cas");
 	assert.match((await w.nieuw.get("/?toegevoegd=1")).body, /Je kind is toegevoegd[\s\S]*<h2>Cas<\/h2>/);
-	// the child can have a reviewed mission and a link code right away, without an administrator
+	// the child can have a reviewed mission and a code right away, without an administrator
 	assert.equal((await w.nieuw.post("/geven", { publicatie: w.publication, voor: `learner:${cas}`, vanaf: "", tot: "" })).status, 303);
-	const code = (await w.learnerAccounts.createCode(as("nieuw", "parent"), cas)).code;
-	assert.equal(await w.learnerAccounts.redeem("student-cas", code), cas);
+	const { code } = await w.learnerCodes.create(as("nieuw", "parent"), cas);
+	assert.equal((await w.learnerCodes.find(code)).learnerId, cas);
 	assert.equal((await w.assignments.availableForLearner(cas)).length, 1);
 
 	// no other adult sees it, changes it or takes it away, and it is the same "not found" as an unknown one
@@ -429,16 +429,14 @@ test("a parent adds, changes and removes their own child, and nobody else's", as
 	assert.equal((await w.nieuw.post(`/kinderen/${cas}/weg`)).status, 422);
 	assert.equal((await w.nieuw.post(`/kinderen/${cas}/weg`, { zeker: "1" })).location, "/?verwijderd=1");
 	assert.deepEqual(await w.assignments.availableForLearner(cas), []);
-	assert.equal(await w.learnerAccounts.linkedLearner("student-cas"), null);
+	await assert.rejects(w.learnerCodes.find(code), { code: "code" }, "the code stops with the profile");
 	assert.equal((await pool.query("SELECT display_name FROM learners WHERE id = $1", [cas])).rows[0].display_name, "-", "the name is erased");
 
 	// at most six, also from two tabs at once; a removed child does not count
 	const six = await Promise.all(Array.from({ length: 8 }, (_, i) => w.nieuw.post("/kinderen/nieuw", { naam: `Kind ${i}`, jaar: "1" })));
 	assert.deepEqual(six.map((r) => r.status).sort(), [303, 303, 303, 303, 303, 303, 409, 409]);
-	// the student's account is free for the new profile
-	const again = (await w.directory.linkedLearners(as("nieuw", "parent")))[0].id;
-	assert.equal(await w.learnerAccounts.redeem("student-cas", (await w.learnerAccounts.createCode(as("nieuw", "parent"), again)).code), again);
 
+	const again = (await w.directory.linkedLearners(as("nieuw", "parent")))[0].id;
 	// the database itself refuses any other self-made link
 	for (const [sub, column, id] of [["nieuw", "learner_id", w.ann], ["teacher", "group_id", w.klas]])
 		await assert.rejects(pool.query(`INSERT INTO adult_links (workspace_id, adult_sub, ${column}, granted_by) VALUES ($1, $2, $3, $2)`, [w.directory.workspace, sub, id]), /self-link check/);
@@ -517,7 +515,7 @@ test("a parent gives their own mission to their own child: only after reading it
 	assert.equal((await w.mama.post(`/bibliotheek/toewijzen/${after[0].assignmentId}/intrekken`)).status, 303);
 	assert.deepEqual(await w.assignments.availableForLearner(w.ann), []);
 	// progress of a withdrawn private mission is swept like any other
-	await w.learnerAccounts.redeem("student-ann", (await w.learnerAccounts.createCode(as("mama", "parent"), w.ann)).code);
+	await w.learnerCodes.create(as("mama", "parent"), w.ann);
 	assert.equal((await progress.retain()).progress, 0, "kept for 90 days");
 	assert.equal((await new ProgressStore({ directory: w.directory, clock: () => Date.now() + 91 * 86400_000 }).retain()).progress, 1);
 });
@@ -636,6 +634,21 @@ test("browser: keyboard only, without JavaScript, from 320 px, in light and dark
 				assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1, path);
 				if (process.env.STUDIO_SHOTS) await page.screenshot({ path: `${process.env.STUDIO_SHOTS}/${width}-${colorScheme}-${path.replace(/[^a-z]+/g, "_").slice(0, 30)}.png`, fullPage: true });
 			}
+			// a link code: first the question about 13 and older, then the code with the steps for the child
+			const fits = async (name) => {
+				const metrics = await (await context.newCDPSession(page)).send("Page.getLayoutMetrics");
+				assert.ok(metrics.cssContentSize.width <= width, `${name} is ${metrics.cssContentSize.width}px wide at ${width}px`);
+				if (process.env.STUDIO_SHOTS) await page.screenshot({ path: `${process.env.STUDIO_SHOTS}/${width}-${colorScheme}-${name}.png`, fullPage: true });
+			};
+			await page.goto(`${ORIGIN}/`);
+			const account = page.locator("details", { has: page.getByRole("button", { name: /^(Code maken|Nieuwe code)$/ , includeHidden: true }) }).first();
+			await account.locator("summary").click();
+			await account.getByRole("button", { name: /^(Code maken|Nieuwe code)$/ }).click();
+			await page.getByRole("checkbox", { name: /is 13 jaar of ouder/ }).check();
+			await fits("code-question");
+			await page.getByRole("button", { name: "Code maken" }).click();
+			await page.getByText("Ga naar breinhap.com en kies Leerling aanmelden.").waitFor();
+			await fits("code");
 			// the whole of giving a mission with Tab and Enter
 			const press = async (name) => {
 				for (let i = 0; i < 80; i++) {

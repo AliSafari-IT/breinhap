@@ -3,10 +3,10 @@ import { t } from "./messages.mjs";
 import { esc, layout } from "./pages.mjs";
 
 /**
- * The student pages (breinhap#135): sign in with an e-mail code, type the link code once, and the
- * landing page. Plain forms that work without JavaScript, one thing per screen, no inline script or
- * style. No e-mail address, code or token is ever put in a URL. breinhap#136 adds the assignment
- * list (/p/mijn) and the assignment page (/p/mijn/{assignment}) that plays the missions.
+ * The student pages (breinhap#135, breinhap#156): start with the code from an adult, then the list of
+ * assignments (/p/mijn) and the assignment page (/p/mijn/{assignment}) that plays the missions. Plain forms
+ * that work without JavaScript, one thing per screen, no inline script or style. No code or token is ever put
+ * in a URL.
  */
 export const MANAGEMENT_SIGN_IN = "https://management.breinhap.com/login";
 const FOOT = { footer: "stFooter" };
@@ -15,38 +15,12 @@ const problem = (lang, key) => (key ? `<p class="error" role="alert">${esc(t(lan
 const signOut = (lang, csrf) =>
 	`<form method="post" action="/p/afmelden">${hidden("csrf", csrf)}<p><button type="submit" class="secondary">${esc(t(lang, "stSignOut"))}</button></p></form>`;
 
-/** "lina@school.example" → "l•••@school.example": enough to recognise, not the whole address. */
-export const maskEmail = (email) => {
-	const [local, domain] = String(email).split("@");
-	return `${(local ?? "").slice(0, 1)}•••@${domain ?? ""}`;
-};
-
-/** GET /p/aanmelden: the e-mail address. The age line stands right before the field. */
-export function signInPage(lang, { csrf, email = "", error = "" }) {
+/** GET /p/aanmelden: one field, the code. The age line stands right before it. A refused code is not repeated. */
+export function signInPage(lang, { csrf, shared = false, error = "" }) {
 	return layout(
 		lang,
 		t(lang, "stSignInTitle"),
-		`<p>${esc(t(lang, "stSignInIntro"))}</p><form method="post" action="/p/aanmelden">${hidden("csrf", csrf)}<p class="muted" id="leeftijd">${esc(t(lang, "stAge"))}</p><div class="field"><label for="email">${esc(t(lang, "stEmail"))}</label><input id="email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" required aria-describedby="leeftijd" value="${esc(email)}"></div><label class="option"><input type="checkbox" name="gedeeld" value="1"> ${esc(t(lang, "stShared"))} <span class="muted">${esc(t(lang, "stSharedHint"))}</span></label>${problem(lang, error)}<p><button type="submit">${esc(t(lang, "stSendCode"))}</button></p></form><p>${esc(t(lang, "stAdultQuestion"))} <a href="${MANAGEMENT_SIGN_IN}">${esc(t(lang, "stAdultLink"))}</a></p>`,
-		FOOT,
-	);
-}
-
-/** GET /p/aanmelden/code: the six digits from the e-mail. */
-export function codePage(lang, { csrf, masked, error = "" }) {
-	return layout(
-		lang,
-		t(lang, "stCodeTitle"),
-		`<p>${esc(t(lang, "stCodeIntro", masked))}</p><form method="post" action="/p/aanmelden/code" autocomplete="off">${hidden("csrf", csrf)}<div class="field"><label for="code">${esc(t(lang, "stCode"))}</label><input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="12" required></div>${problem(lang, error)}<p><button type="submit">${esc(t(lang, "stSignIn"))}</button></p></form><p>${esc(t(lang, "stRestartQuestion"))} <a href="/p/aanmelden">${esc(t(lang, "stRestart"))}</a></p>`,
-		FOOT,
-	);
-}
-
-/** GET /p/koppelen: the only step an account without a learner profile sees. */
-export function linkPage(lang, { csrf, error = "" }) {
-	return layout(
-		lang,
-		t(lang, "stLinkTitle"),
-		`<p>${esc(t(lang, "stLinkIntro"))}</p><form method="post" action="/p/koppelen" autocomplete="off">${hidden("csrf", csrf)}<div class="field"><label for="code">${esc(t(lang, "stLinkCode"))}</label><input id="code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" required></div>${problem(lang, error)}<p><button type="submit">${esc(t(lang, "stLink"))}</button></p></form><p>${esc(t(lang, "stNoCode"))}</p>${signOut(lang, csrf)}`,
+		`<p>${esc(t(lang, "stSignInIntro"))}</p><form method="post" action="/p/aanmelden" autocomplete="off">${hidden("csrf", csrf)}<p class="muted" id="leeftijd">${esc(t(lang, "stAge"))}</p><div class="field"><label for="code">${esc(t(lang, "stCode"))}</label><input id="code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" required aria-describedby="${error ? "fout " : ""}leeftijd"${error === "stErrCode" ? ' aria-invalid="true"' : ""}></div><label class="option"><input type="checkbox" name="gedeeld" value="1"${shared ? " checked" : ""}> ${esc(t(lang, "stShared"))} <span class="muted">${esc(t(lang, "stSharedHint"))}</span></label>${error ? `<p class="error" role="alert" id="fout">${esc(t(lang, error))}</p>` : ""}<p><button type="submit">${esc(t(lang, "stSignIn"))}</button></p></form><p>${esc(t(lang, "stNoCode"))}</p><p>${esc(t(lang, "stAdultQuestion"))} <a href="${MANAGEMENT_SIGN_IN}">${esc(t(lang, "stAdultLink"))}</a></p>`,
 		FOOT,
 	);
 }
@@ -124,16 +98,6 @@ export function assignmentPage(lang, { csrf, assignment, progress = null }) {
 	);
 }
 
-/** An adult account on the student page: no session here, the workspace is elsewhere. */
-export function adultPage(lang) {
-	return layout(
-		lang,
-		t(lang, "stAdultTitle"),
-		`<p>${esc(t(lang, "stAdultText"))}</p><p><a href="${MANAGEMENT_SIGN_IN}">${esc(t(lang, "stAdultLink"))}</a></p>`,
-		FOOT,
-	);
-}
-
 /** The calm pages around saved progress (breinhap#36): each names what happened and the way on. */
 const back = (lang) => `<p><a href="/p/mijn">${esc(t(lang, "stBackToMine"))}</a></p>`;
 
@@ -168,17 +132,15 @@ export function saveFailedPage(lang, { action, form }) {
 	);
 }
 
-/** The delete-your-data page of the legal site, in the page's language (nl, or English otherwise). */
-const DELETE_ACCOUNT = (lang) => `https://breinhap.asafarim.site/${lang === "nl" ? "account-verwijderen" : "en/delete-account"}/`;
 const sure = (lang, id) =>
 	`<label class="option"><input type="checkbox" name="zeker" value="1" required id="${id}"> ${esc(t(lang, "gdSure"))}</label>`;
 
 /**
  * GET /p/mijn/gegevens (breinhap#36): everything Breinhap stores about this student, how long, who
- * sees what, and the controls: clear one assignment or all, download, end the link, delete the
- * account. `groups` is the progress by assignment: `{ assignmentId, title | null, missions: [...] }`.
+ * sees what, and the controls: clear one assignment or all, download. `profile` is the name, the school year
+ * and since when the code works. To remove the profile, the student asks the adult who made it or Breinhap. `groups` is the progress by assignment: `{ assignmentId, title | null, missions: [...] }`.
  */
-export function dataPage(lang, { csrf, linkedAt, groups = [], error = "" }) {
+export function dataPage(lang, { csrf, profile, groups = [], error = "" }) {
 	const day = (at) => dueDate(lang, at);
 	const progress = groups.length
 		? `<ul class="catalogue">${groups
@@ -201,7 +163,7 @@ export function dataPage(lang, { csrf, linkedAt, groups = [], error = "" }) {
 	return layout(
 		lang,
 		t(lang, "stMyData"),
-		`<p>${esc(t(lang, "gdIntro"))}</p>${problem(lang, error)}<section class="card"><h2>${esc(t(lang, "gdAccountTitle"))}</h2><p>${esc(t(lang, "gdAccount"))}</p>${linkedAt ? `<p>${esc(t(lang, "gdLinked", day(linkedAt)))}</p>` : ""}</section><h2>${esc(t(lang, "gdProgressTitle"))}</h2>${progress}<section class="card"><h2>${esc(t(lang, "gdKeepTitle"))}</h2><p>${esc(t(lang, "gdKeep"))}</p><p>${esc(t(lang, "gdAdults"))}</p></section><p><a href="/p/mijn/gegevens/download">${esc(t(lang, "gdDownload"))}</a></p><section class="card"><h2>${esc(t(lang, "gdUnlinkTitle"))}</h2><p>${esc(t(lang, "gdUnlinkText"))}</p><form method="post" action="/p/mijn/gegevens/ontkoppelen">${hidden("csrf", csrf)}${sure(lang, "zeker-ontkoppel")}<p><button type="submit" class="secondary">${esc(t(lang, "gdUnlinkTitle"))}</button></p></form></section><section class="card"><h2>${esc(t(lang, "gdDeleteTitle"))}</h2><p>${esc(t(lang, "gdDelete"))} <a href="${DELETE_ACCOUNT(lang)}">${esc(t(lang, "gdDeleteLink"))}</a></p></section>${back(lang)}${signOut(lang, csrf)}`,
+		`<p>${esc(t(lang, "gdIntro"))}</p>${problem(lang, error)}<section class="card"><h2>${esc(t(lang, "gdProfileTitle"))}</h2><p>${esc(t(lang, "gdProfile", profile.displayName, t(lang, "yearN", profile.schoolYear)))}</p><p>${esc(t(lang, "gdCode", day(profile.since)))}</p></section><h2>${esc(t(lang, "gdProgressTitle"))}</h2>${progress}<section class="card"><h2>${esc(t(lang, "gdKeepTitle"))}</h2><p>${esc(t(lang, "gdKeep"))}</p><p>${esc(t(lang, "gdAdults"))}</p></section><p><a href="/p/mijn/gegevens/download">${esc(t(lang, "gdDownload"))}</a></p><section class="card"><h2>${esc(t(lang, "gdRemoveTitle"))}</h2><p>${esc(t(lang, "gdRemove"))} <a href="mailto:privacy@asafarim.site">privacy@asafarim.site</a></p></section>${back(lang)}${signOut(lang, csrf)}`,
 		FOOT,
 	);
 }

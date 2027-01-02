@@ -25,7 +25,7 @@ button:hover { background: var(--accent-hover); }
 .steps li[aria-current="step"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .feedback { margin: 12px 0; padding: 10px 14px; border-radius: 8px; border-left: 6px solid var(--good); background: var(--card-2); }
 .feedback.not-yet { border-left-color: var(--warn); }
-.error { color: var(--bad-ink); background: var(--warn-bg); padding: 8px 12px; border-radius: 6px; }
+.error { color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 6px; }
 .options { list-style: none; padding: 0; }
 .options li { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; }
 .options li.chosen { border-color: var(--accent); }

@@ -12,7 +12,7 @@ async function setup() {
 	const store = await makeStore();
 	await member(store, "admin", "breinhap.admin");
 	const accounts = fakeAccounts();
-	const identity = createIdentity({ store, accounts, isStudent: async (sub) => sub === "child" });
+	const identity = createIdentity({ store, accounts });
 	const handler = createHandler({ identity });
 	const call = (
 		path,
@@ -231,19 +231,6 @@ test("only an administrator can approve, and a rejected request grants nothing",
 		409,
 	);
 	assert.equal(await store.membership("newcomer"), null);
-});
-
-test("an account linked to a learner profile cannot ask for an adult role", async () => {
-	const { store, call, login } = await setup();
-	const cookie = await login("child");
-	const page = await call("/registreren", { cookie });
-	assert.equal(page.status, 403);
-	assert.match(page.body, /leerlingaccount/);
-	assert.doesNotMatch(page.body, /name="role"/);
-	assert.equal((await call("/", { cookie })).status, 403);
-	// Even an approved adult membership does not open management for a student account.
-	await member(store, "child", "breinhap.parent");
-	assert.equal((await call("/", { cookie })).status, 403);
 });
 
 test("the administrator role comes only from a membership made on the server", async () => {
