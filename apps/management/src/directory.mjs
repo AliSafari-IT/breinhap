@@ -282,10 +282,10 @@ export class Directory {
 		return this.transaction((db) => this.endLearner(db, principal, this.uuid(id)));
 	}
 
-	/** Archives a profile and everything that hangs on it. The caller has checked that this adult may. */
+	/** Archives a profile and everything that hangs on it, and erases the name. The caller has checked that this adult may. */
 	async endLearner(db, principal, id) {
 		const done = await db.query(
-			"UPDATE learners SET archived_at = now() WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id",
+			"UPDATE learners SET archived_at = now(), display_name = '-' WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id",
 			[this.workspace, id],
 		);
 		if (!done.rowCount) fail("not_found");
@@ -377,7 +377,6 @@ export class Directory {
 			const child = await this.ownChild(principal, id, db, true);
 			if (child.shared) fail("shared");
 			await this.endLearner(db, principal, id);
-			await db.query("UPDATE learners SET display_name = '-' WHERE workspace_id = $1 AND id = $2", [this.workspace, id]);
 		});
 	}
 

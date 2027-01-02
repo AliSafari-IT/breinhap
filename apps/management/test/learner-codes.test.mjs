@@ -104,6 +104,8 @@ test("making a new code, stopping it and archiving the profile end the earlier c
 	const session = (await codes.find(archived.code)).id;
 	await directory.archiveLearner(boss, lina);
 	assert.equal(await codes.active(session), null);
+	const erased = await pool.query("SELECT display_name FROM learners WHERE id = $1", [lina]);
+	assert.equal(erased.rows[0].display_name, "-", "an administrator's archive erases the name too");
 	for (const code of [first.code, second.code, archived.code, "ABCDEFGHJK", "", null, "kort", "O0I1O0I1O0", "A".repeat(500)])
 		assert.equal(await refusal(codes.find(code)), "code", String(code));
 	assert.equal((await codes.find(other.code)).learnerId, bram, "another learner's code is untouched");
