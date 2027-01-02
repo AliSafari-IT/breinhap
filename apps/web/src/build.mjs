@@ -1,6 +1,7 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { demoBanner, demoBannerHead } from "../../site/src/demo-banner.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // BREINHAP_WEB_DIST lets the tests build a second copy (with the other flag) next to the real one
@@ -167,10 +168,11 @@ ${LANGUAGES.map((l) => `<link rel="alternate" hreflang="${HTML_LANG[l]}" href="$
 <meta property="og:title" content="Breinhap · ${esc(t.title)}"><meta property="og:description" content="${esc(t.intro)}">
 <meta property="og:type" content="website"><meta property="og:url" content="${origin}${path}"><meta property="og:locale" content="${OG_LOCALE[lang]}">
 <meta name="theme-color" content="#222222"><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
-<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/locale-selector.css"><script src="/theme.js"></script><script src="/locale-selector.js" defer></script><script src="/account.js"></script><script src="/example-data.js" defer></script><script src="/narration/voices.js" defer></script><script src="/example.js" defer></script>
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/locale-selector.css">${demoBannerHead()}<script src="/theme.js"></script><script src="/locale-selector.js" defer></script><script src="/account.js"></script><script src="/example-data.js" defer></script><script src="/narration/voices.js" defer></script><script src="/example.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">${t.skip}</a>
+${demoBanner(lang)}
 <header class="os-topbar"><div class="wrap topbar-inner">
   <a class="brand" href="${path}"><img src="/logo.svg" width="40" height="40" alt=""><span>Breinhap</span></a>
   <div class="tools" role="group" aria-label="${esc(t.mainNav)}">
@@ -195,6 +197,7 @@ ${exampleSection(t)}
 rmSync(dist, { recursive: true, force: true });
 for (const lang of LANGUAGES) mkdirSync(join(dist, lang === "nl" ? "" : lang), { recursive: true });
 for (const asset of ["logo.svg", "favicon.svg", "favicon.ico", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "theme.js", "locale-selector.js", "locale-selector.css"]) cpSync(join(shared, "public", asset), join(dist, asset));
+for (const asset of ["demo-banner.js", "demo-banner.css"]) cpSync(join(shared, "src", asset), join(dist, asset));
 cpSync(join(root, "src/account.js"), join(dist, "account.js"));
 cpSync(join(root, "src/example.js"), join(dist, "example.js"));
 cpSync(join(root, "src/example-data.js"), join(dist, "example-data.js"));

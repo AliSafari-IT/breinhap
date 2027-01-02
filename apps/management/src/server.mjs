@@ -24,6 +24,7 @@ import {
 import { LearnerAccountError, LearnerAccounts } from "./learner-accounts.mjs";
 import { langCookie, localeOf, T, languageSelector } from "./account/i18n.mjs";
 import { header, managementFooter, websiteHome } from "./header.mjs";
+import { demoBanner, demoBannerHead } from "../../site/src/demo-banner.mjs";
 import { emailPage, pendingPage, profilePage, rejectedPage, decisionNotice, settingsPage } from "./account/pages.mjs";
 import { cleanVoices, DEVICE_VOICE, READING_LANGUAGES, VOICES } from "./voices.mjs";
 import { ContentStore } from "./content.mjs";
@@ -92,6 +93,8 @@ const assets = new Map(await Promise.all([
 	["/styles.css", "./styles.css", "text/css"],
 	["/theme.css", "../../site/src/theme.css", "text/css"],
 	["/theme.js", "../../site/public/theme.js", "text/javascript"],
+	["/demo-banner.css", "../../site/src/demo-banner.css", "text/css"],
+	["/demo-banner.js", "../../site/src/demo-banner.js", "text/javascript"],
 	["/editor.js", "./editor.js", "text/javascript"],
 	["/session.js", "./session.js", "text/javascript"],
 	// passkeys and the session list (src/account/*.client.*, bundled by scripts/build-account.mjs)
@@ -126,7 +129,7 @@ function documentPage(title, content, active, session, pathname = active, search
 	const nav = active !== undefined || session?.roles?.length
 		? ui`<nav class="management-nav" aria-label="Beheernavigatie">${links.map(([path, label, waiting]) => ui`<a href="${esc(path)}"${at === path || (path !== "/" && at?.startsWith(`${path}/`)) ? ' aria-current="page"' : ""}>${esc(tr(label))}${waiting > 0 ? ui` <span class="nav-badge"><span aria-hidden="true">${waiting}</span><span class="visually-hidden">: ${waiting} ${waiting === 1 ? tr("aanvraag wacht") : tr("aanvragen wachten")}</span></span>` : ""}</a>`).join("")}</nav>`
 		: "";
-	return ui`<!doctype html><html lang="${uiLocale()}" data-saving="${esc(tr("Bezig met opslaan…"))}" data-access-unavailable="${esc(tr("Je toegang kan nu niet worden gecontroleerd. Vernieuw de pagina om opnieuw te proberen."))}" data-connection-lost="${esc(tr("Verbinding verbroken. Vernieuw de pagina om je toegang opnieuw te controleren."))}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} — Breinhap beheer</title><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/locale-selector.css"><script src="/locale-selector.js" defer></script><script src="/theme.js"></script><script src="/session.js" defer></script><script src="/editor.js" defer></script></head><body class="management-body"><a class="skip" href="#inhoud">Naar inhoud</a>${header({ lang: uiLocale(), name: tr("Breinhap beheer"), href: "/", navigation: nav, tools: ui`<a class="web-link" href="${websiteHome(uiLocale())}">Breinhap web</a>${languageSelector(uiLocale(), pathname ?? "/", search)}${account}` })}<main id="inhoud" tabindex="-1" class="management-main"><h1>${esc(title)}</h1><div class="page-content">${content}</div></main>${managementFooter(esc(manifest.version))}</body></html>`;
+	return ui`<!doctype html><html lang="${uiLocale()}" data-saving="${esc(tr("Bezig met opslaan…"))}" data-access-unavailable="${esc(tr("Je toegang kan nu niet worden gecontroleerd. Vernieuw de pagina om opnieuw te proberen."))}" data-connection-lost="${esc(tr("Verbinding verbroken. Vernieuw de pagina om je toegang opnieuw te controleren."))}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} — Breinhap beheer</title><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/locale-selector.css">${demoBannerHead()}<script src="/locale-selector.js" defer></script><script src="/theme.js"></script><script src="/session.js" defer></script><script src="/editor.js" defer></script></head><body class="management-body"><a class="skip" href="#inhoud">Naar inhoud</a>${demoBanner(uiLocale())}${header({ lang: uiLocale(), name: tr("Breinhap beheer"), href: "/", navigation: nav, tools: ui`<a class="web-link" href="${websiteHome(uiLocale())}">Breinhap web</a>${languageSelector(uiLocale(), pathname ?? "/", search)}${account}` })}<main id="inhoud" tabindex="-1" class="management-main"><h1>${esc(title)}</h1><div class="page-content">${content}</div></main>${managementFooter(esc(manifest.version))}</body></html>`;
 }
 
 // The resolver and identity adapter are server-only; no request header grants a role.

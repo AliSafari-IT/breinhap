@@ -7,7 +7,7 @@ COPY management/vendor management/vendor
 RUN cd management && npm ci --omit=dev --omit=optional --ignore-scripts
 COPY --chown=node:node management/src management/src
 COPY --chown=node:node management/platform.app.json management/platform.app.json
-COPY --chown=node:node site/src/theme.css site/src/theme.css
+COPY --chown=node:node site/src/theme.css site/src/demo-banner.mjs site/src/demo-banner.js site/src/demo-banner.css site/src/
 COPY --chown=node:node site/public/theme.js site/public/theme.js
 COPY --chown=node:node site/public/logo.svg site/public/logo.svg
 COPY --chown=node:node site/public/favicon.svg site/public/favicon.ico site/public/apple-touch-icon.png site/public/

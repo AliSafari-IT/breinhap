@@ -9,6 +9,7 @@ on:
       - ".github/workflows/management-image.yml"
       - "apps/.dockerignore"
       - "apps/site/src/theme.css"
+      - "apps/site/src/demo-banner.*"
       - "apps/site/public/theme.js"
       - "apps/site/public/logo.svg"
       - "apps/site/public/favicon.svg"

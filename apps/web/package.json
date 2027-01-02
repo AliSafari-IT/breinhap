@@ -1,6 +1,6 @@
 {
   "name": "@breinhap/web",
-  "version": "0.3.9",
+  "version": "0.3.10",
   "breinhap": {
     "studentRoute": false
   },

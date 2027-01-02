@@ -24,6 +24,7 @@ test("every learner response carries the privacy headers, and no page asks a thi
 	note(await b.get("/p/assets/learner.css"));
 	note(await b.get("/p/assets/bootstrap.js"));
 	note(await b.get("/p/assets/theme.css"));
+	for (const asset of ["demo-banner.css", "demo-banner.js"]) assert.equal(note(await b.get(`/p/assets/${asset}`)).status, 200);
 	note(await b.get("/p/?token=abc"));
 	note(await b.post("/p/answer", {}, { origin: "https://evil.example" }));
 	note(await w.s.call("/p/run", { method: "DELETE", headers: { Host: "breinhap.com" } }));
