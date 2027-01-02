@@ -866,6 +866,8 @@ test("waiting for a flow lock cannot bypass the five-minute deadline", async () 
 		csrf: b.csrf,
 		startNonce: b.startNonce,
 	});
+	// listen now: the refusal can arrive before COMMIT returns, and an unhandled rejection fails the test
+	const refused = rejects(pending, "not_found");
 	try {
 		await waitingOn("practice_link_sessions");
 		f.advanceTime(300_000);
@@ -873,7 +875,7 @@ test("waiting for a flow lock cannot bypass the five-minute deadline", async () 
 		await db.query("COMMIT");
 		db.release();
 	}
-	await rejects(pending, "not_found");
+	await refused;
 	assert.equal(
 		(
 			await pool.query(
